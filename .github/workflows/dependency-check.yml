@@ -22,7 +22,7 @@ jobs:
       run:
         shell: bash
     env:
-      JAVA_VERSION: '21.0.13+9'
+      JAVA_VERSION: '21.0.13+9.0.LTS'
 
     steps:
       - name: Checkout code
