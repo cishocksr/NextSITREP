@@ -7,6 +7,8 @@ on:
       - 'backend/**/pom.xml'
       - 'backend/.mvn/**'
       - 'backend/mvnw'
+      - 'scripts/ci/init-maven.sh'
+      - 'scripts/ci/test-init-maven.sh'
       - '.github/workflows/dependency-submit-maven.yml'
       - 'scripts/security/maven_snapshot.py'
       - 'scripts/security/maven_inventory.py'
@@ -55,14 +57,18 @@ jobs:
           java-version: '21.0.13+9.0.LTS'
           overwrite-settings: false
 
+      - name: Verify checkout and initialize Maven Wrapper
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          java -version
+          bash scripts/ci/init-maven.sh
+
       - name: Resolve Maven dependencies and validate snapshot
         id: snapshot
         working-directory: backend
         shell: bash
         run: |
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          java -version
-          ./mvnw -B -ntp --version
           ./mvnw -B -ntp org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree \
             -DoutputType=json -DoutputFile="$RUNNER_TEMP/maven-tree.json"
           python3 -B ../scripts/security/maven_snapshot.py generate \
