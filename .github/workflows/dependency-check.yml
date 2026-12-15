@@ -53,6 +53,9 @@ jobs:
           python3 scripts/security/install_osv.py "$RUNNER_TEMP/osv-scanner"
           "$RUNNER_TEMP/osv-scanner" --version
 
+      - name: Initialize Maven Wrapper
+        run: bash scripts/ci/init-maven.sh
+
       - name: Resolve backend dependencies including test scope
         id: maven-inventory
         working-directory: ./backend
