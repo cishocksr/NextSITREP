@@ -63,7 +63,24 @@ jobs:
           path: ~/.m2/repository
           key: backend-maven-${{ runner.os }}-${{ runner.arch }}-temurin-${{ env.JAVA_VERSION }}-${{ hashFiles('backend/pom.xml', 'backend/.mvn/**', 'backend/mvnw') }}
 
+      # The pinned cache action extracts GitHub's transport archive first.
+      # Bootstrap treats the Maven ZIP inside it as untrusted and verifies it before use.
+      - name: Restore Maven distribution ZIP
+        id: maven-archive-restore
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/nextsitrep-maven-archive/apache-maven-3.9.9-bin.zip
+          key: maven-wrapper-zip-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('backend/.mvn/wrapper/maven-wrapper.properties') }}
+
       - name: Verify Java and initialize Maven Wrapper
+        id: maven-bootstrap
+        env:
+          F08_CACHE_HIT: ${{ steps.maven-archive-restore.outcome == 'success' && steps.maven-archive-restore.outputs.cache-hit == 'true' }}
+          F08_CACHE_STAGE: >-
+            ${{ github.repository == 'cishocksr/NextSITREP' && github.event_name == 'push' &&
+            github.ref == 'refs/heads/main' && steps.maven-archive-restore.outcome == 'success' &&
+            steps.maven-archive-restore.outputs.cache-hit == '' }}
         run: |
           java -version
           bash ../scripts/ci/init-maven.sh
@@ -76,6 +93,23 @@ jobs:
           test -s target/site/jacoco/jacoco.xml
           test -s target/site/jacoco/index.html
           test -d target/surefire-reports
+
+      - name: Revalidate Maven distribution ZIP before saving
+        id: maven-archive-verify
+        if: >-
+          success() && github.repository == 'cishocksr/NextSITREP' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' && steps.maven-bootstrap.outputs.archive-ready == 'true'
+        run: bash ../scripts/ci/init-maven.sh --verify-cache
+
+      - name: Save verified Maven distribution ZIP
+        if: >-
+          success() && github.repository == 'cishocksr/NextSITREP' && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' && steps.maven-archive-verify.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/nextsitrep-maven-archive/apache-maven-3.9.9-bin.zip
+          key: maven-wrapper-zip-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('backend/.mvn/wrapper/maven-wrapper.properties') }}
 
       - name: Save Maven dependencies
         if: success() && github.event_name == 'push' && steps.maven-cache.outputs.cache-hit != 'true'
