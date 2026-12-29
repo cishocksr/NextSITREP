@@ -1,1 +1,14 @@
-[]
+[
+  {
+    "id": "GHSA-j78m-9g88-c867",
+    "ecosystem": "Maven",
+    "name": "io.jsonwebtoken:jjwt-impl",
+    "version": "0.12.6",
+    "owner": "cishocksr",
+    "reason": "CVE-2026-142242 has no published fix as of 2026-12-29. JwtService rejects encrypted, compressed and oversized tokens before parsing on both cookie and Bearer paths. All 11 JwtContainmentTest cases passed locally. Reassess any parser or entry point change and remove this acceptance when upgrading to a verified fixed release. No automatic renewal.",
+    "tracking_url": "https://github.com/cishocksr/NextSITREP/issues/35",
+    "approved_by": "cishocksr",
+    "approved_on": "2026-12-29",
+    "expires": "2027-01-12"
+  }
+]
