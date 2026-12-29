@@ -73,9 +73,6 @@ public class VaFacilitiesClient {
             throw new IllegalArgumentException("Unsupported VA facility type: " + facilityType);
         }
 
-        log.debug("Searching VA facilities: type={}, lat={}, long={}, radius={}mi",
-                facilityType, latitude, longitude, radiusMiles);
-
         validateApiKey();
 
         try {
@@ -118,16 +115,16 @@ public class VaFacilitiesClient {
 
         } catch (RestClientResponseException e) {
             if (e.getStatusCode() == HttpStatus.UNAUTHORIZED || e.getStatusCode() == HttpStatus.FORBIDDEN) {
-                log.error("VA Facilities API rejected the configured API key: {}", e.getStatusCode());
+                log.error("VA Facilities authentication rejected (HTTP {})", e.getStatusCode().value());
                 throw new VaFacilitiesConfigurationException(
                         "VA Facilities API key is missing or invalid. Set VA_API_KEY and restart the backend.");
             }
 
-            log.error("VA Facilities API error: {}", e.getMessage());
+            log.error("VA Facilities request failed (HTTP {})", e.getStatusCode().value());
             throw new VaFacilitiesServiceUnavailableException(
                     "VA Facilities API is unavailable; please try again later.");
         } catch (RestClientException e) {
-            log.error("VA Facilities API error: {}", e.getMessage());
+            log.error("VA Facilities request failed");
             throw new VaFacilitiesServiceUnavailableException(
                     "VA Facilities API is unavailable; please try again later.");
         }

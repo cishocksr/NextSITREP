@@ -26,4 +26,9 @@ public record UserRegistrationRequest(
     @Size(min = 8, message = "Password must be at least 8 characters")
     String password
 
-) {}
+) {
+    @Override
+    public String toString() {
+        return "UserRegistrationRequest[redacted]";
+    }
+}

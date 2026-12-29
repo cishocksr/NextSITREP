@@ -23,10 +23,19 @@ import java.util.UUID;
         }
 )
 @Data
+@ToString(onlyExplicitlyIncluded = true)
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 public class SavedResource {
+
+    // Lombok generates a separate toString for the builder, independent of the entity.
+    public static class SavedResourceBuilder {
+        @Override
+        public String toString() {
+            return "SavedResourceBuilder[redacted]";
+        }
+    }
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

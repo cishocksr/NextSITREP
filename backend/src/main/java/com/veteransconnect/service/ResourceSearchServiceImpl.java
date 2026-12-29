@@ -47,8 +47,7 @@ public class ResourceSearchServiceImpl implements ResourceSearchService {
         int radius = normalizeRadius(radiusMiles);
         String normalizedKeyword = keyword == null || keyword.isBlank() ? null : keyword.trim();
 
-        log.info("Resource search: zipCode={}, category={}, keyword={}, radius={}mi",
-                normalizedZipCode, category, normalizedKeyword, radius);
+        log.info("Resource search started");
 
         GeocodingService.Coordinates coords =
                 geocodingService.getCoordinatesForZipCode(normalizedZipCode);
@@ -65,7 +64,7 @@ public class ResourceSearchServiceImpl implements ResourceSearchService {
                     radius
             );
             vaFacilities.addAll(results);
-            log.debug("VA API returned {} {} facilities", results.size(), facilityType);
+            log.debug("VA API returned {} facilities", results.size());
         }
 
         Set<String> savedExternalIds = getSavedExternalIds(userEmail);

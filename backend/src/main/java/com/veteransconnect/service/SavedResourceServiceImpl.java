@@ -57,7 +57,7 @@ public class SavedResourceServiceImpl implements SavedResourceService {
                 .build();
 
         SavedResource saved = savedResourceRepository.saveAndFlush(savedResource);
-        log.info("User {} saved resource: {} ({})", userEmail, request.name(), request.externalId());
+        log.info("Resource saved");
 
         return SavedResourceResponse.from(saved);
     }
@@ -79,7 +79,7 @@ public class SavedResourceServiceImpl implements SavedResourceService {
         savedResource.setNotes(notes == null || notes.isBlank() ? null : notes);
         SavedResource updated = savedResourceRepository.saveAndFlush(savedResource);
 
-        log.debug("User {} updated notes on saved resource {}", userEmail, savedResourceId);
+        log.debug("Saved resource notes updated");
         return SavedResourceResponse.from(updated);
     }
 
@@ -87,7 +87,7 @@ public class SavedResourceServiceImpl implements SavedResourceService {
     public void unsaveResource(String userEmail, UUID savedResourceId) {
         SavedResource savedResource = loadAndVerifyOwnership(userEmail, savedResourceId);
         savedResourceRepository.delete(savedResource);
-        log.info("User {} unsaved resource {}", userEmail, savedResourceId);
+        log.info("Saved resource removed");
     }
 
     private User loadUser(String userEmail) {
