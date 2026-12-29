@@ -81,12 +81,11 @@ public class GeocodingService {
 
     public Coordinates getCoordinatesForZipCode(String zipCode) {
         String normalizedZipCode = normalizeZipCode(zipCode);
-        log.debug("Geocoding zip code: {}", normalizedZipCode);
 
         if (cacheEnabled) {
             Coordinates cached = coordinatesCache.get(normalizedZipCode);
             if (cached != null) {
-                log.debug("Using cached coordinates for zip code: {}", normalizedZipCode);
+                log.debug("Geocoding cache hit");
                 return cached;
             }
         }
@@ -115,12 +114,11 @@ public class GeocodingService {
                 coordinatesCache.put(normalizedZipCode, coordinates);
             }
 
-            log.debug("Zip {} resolved to lat={}, lon={}",
-                    normalizedZipCode, coordinates.latitude(), coordinates.longitude());
+            log.debug("Geocoding lookup succeeded");
             return coordinates;
 
         } catch (RestClientException e) {
-            log.error("Geocoding API error for zip code {}: {}", normalizedZipCode, e.getMessage());
+            log.error("Geocoding request failed");
             throw new GeocodingServiceUnavailableException(
                     "Geocoding service unavailable; please try again later");
         }
@@ -134,7 +132,7 @@ public class GeocodingService {
         try {
             return new Coordinates(Double.parseDouble(result.lat()), Double.parseDouble(result.lon()));
         } catch (NumberFormatException e) {
-            log.warn("Geocoding API returned invalid coordinates for zip code {}", zipCode);
+            log.warn("Geocoding API returned invalid coordinates");
             throw new GeocodingServiceUnavailableException(
                     "Geocoding service unavailable; please try again later");
         }

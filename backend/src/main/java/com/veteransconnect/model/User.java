@@ -16,10 +16,19 @@ import java.util.UUID;
 @Entity
 @Table(name = "users")
 @Data
+@ToString(onlyExplicitlyIncluded = true)
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
 public class User {
+
+    // Lombok generates a separate toString for the builder, independent of the entity.
+    public static class UserBuilder {
+        @Override
+        public String toString() {
+            return "UserBuilder[redacted]";
+        }
+    }
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
