@@ -1012,3 +1012,14 @@ This update supplements the November 5 register at `a6a7fdc`. The original statu
 - **R05 / R06.** [PR #36](https://github.com/cishocksr/NextSITREP/pull/36) merged as `f55ec35`. The dependency update (`9619578`) moved Spring Boot to 4.1.4, managed Tomcat to 11.0.30, Spring Security Web to 7.1.4 and parse5 to 8.1.1. These address CVE-2026-59414, CVE-2026-118028, CVE-2026-59273 and CVE-2026-133245 respectively. See the [backend manifest](../backend/pom.xml) and [Bun lockfile](../frontend/bun.lock).
 - **JJWT remains temporarily accepted.** [Issue #35](https://github.com/cishocksr/NextSITREP/issues/35) tracks CVE-2026-142242 / GHSA-j78m-9g88-c867 for Maven `io.jsonwebtoken:jjwt-impl@0.12.6`. Commit `aba1164` added [pre-parser restrictions](../backend/src/main/java/com/veteransconnect/security/JwtService.java) and [cookie/Bearer regression tests](../backend/src/test/java/com/veteransconnect/security/JwtContainmentTest.java). The affected implementation remains packaged. The [exact exception](../scripts/security/exceptions.json) in `8e15180` expires **2027-01-12 at 00:00 UTC**. No automatic renewal. Verify a supported fix, remove the exception and rerun both scans and backend verification. This update makes no new advisory scan claim.
 - **R11 / R13 / R29.** [T11 local verification](architecture/T11_IMPLEMENTATION.md) on `test/t11-postgresql-integration` covers PostgreSQL 15 migration, persistence, rollback, restart and authenticated owner isolation. The original null/stale timestamp symptoms did not reproduce. Retain the open operational and timezone questions described in that evidence. T11 awaits PR review.
+
+## 2026-12-29 — R11 local recovery evidence
+
+PR #37 (`608a952`) and PR #38 (`76c09ea`) merged the PostgreSQL integration
+and [T15 privilege separation](architecture/T15_IMPLEMENTATION.md) work.
+The [T19 local rehearsal](architecture/T19_IMPLEMENTATION.md) recovered an
+encrypted PostgreSQL 15.18 logical backup after source removal and verified
+Flyway history, rows, permissions and authenticated reads. The development
+storage guard refused empty PGDATA locally. **R11 remains Needs Verification.**
+Off-host retention, access and expiry, real mount identity, rollback, assigned
+operators and timed AWS recovery remain outstanding. No deployment occurred.
