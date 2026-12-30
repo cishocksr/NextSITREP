@@ -76,20 +76,26 @@ def backup(args):
     tables = ["--table=public." + t for t in TABLES]
     dump = run(["pg_dump", *options, "-Fc", "--no-acl", "--strict-names", *tables],
                connection=args)
+    print(*seal(dump, args.directory, args.certificate))
+
+
+def seal(dump, directory, certificate):
+    """Shared encrypted publication for T19 and the offline legacy socket export."""
+    private(directory, directory=True)
     inspect_archive(dump)
     encrypted = run(["openssl", "cms", "-encrypt", "-binary", "-aes-256-gcm", "-outform", "DER",
-                     "-recip", str(args.certificate), "-keyopt", "rsa_padding_mode:oaep"], dump)
+                     "-recip", str(certificate), "-keyopt", "rsa_padding_mode:oaep"], dump)
     digest = hashlib.sha256(encrypted).hexdigest()
     name = datetime.now(timezone.utc).strftime("nextsitrep-%Y%m%dT%H%M%S%fZ.cms")
     # Link only a fully written file. Existing recovery points cannot be overwritten.
-    with tempfile.NamedTemporaryFile(dir=args.directory) as tmp:
+    with tempfile.NamedTemporaryFile(dir=directory) as tmp:
         tmp.write(encrypted)
         tmp.flush()
         os.fsync(tmp.fileno())
-        target = args.directory / name
+        target = directory / name
         os.link(tmp.name, target)
     require(hashlib.sha256(target.read_bytes()).hexdigest() == digest, "backup read-back failed")
-    print(name, digest)
+    return name, digest
 
 
 def inspect_archive(dump):

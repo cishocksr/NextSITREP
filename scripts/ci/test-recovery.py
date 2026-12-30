@@ -193,19 +193,19 @@ def cluster(name):
         print(name, "removed")
 
 
-def certificates():
-    run("openssl", "req", "-new", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
+def certificates(days="1", database_san="DNS:localhost"):
+    run("openssl", "req", "-new", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", days,
         "-keyout", "ca.key", "-out", "ca.crt", "-subj", "/CN=DrillCA",
         "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "subjectKeyIdentifier=hash",
         "-addext", "keyUsage=critical,keyCertSign,cRLSign")
-    for name, san in (("server", "DNS:localhost"), ("web", "IP:127.0.0.1")):
+    for name, san in (("server", database_san), ("web", "IP:127.0.0.1")):
         run("openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", name + ".key",
             "-out", name + ".csr", "-subj", "/CN=" + name)
         Path("extensions").write_text("basicConstraints=critical,CA:FALSE\nsubjectKeyIdentifier=hash\n"
                                       "authorityKeyIdentifier=keyid:always\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
                                       "extendedKeyUsage=serverAuth\nsubjectAltName=" + san + "\n")
         run("openssl", "x509", "-req", "-in", name + ".csr", "-CA", "ca.crt", "-CAkey", "ca.key",
-            "-CAcreateserial", "-days", "1", "-out", name + ".crt", "-extfile", "extensions")
+            "-CAcreateserial", "-days", days, "-out", name + ".crt", "-extfile", "extensions")
         run("openssl", "verify", "-x509_strict", "-purpose", "sslserver", "-CAfile", "ca.crt", name + ".crt")
     Path("runtime").mkdir()
     password = secret()
