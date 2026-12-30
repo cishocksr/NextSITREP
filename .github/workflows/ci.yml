@@ -85,6 +85,10 @@ jobs:
           java -version
           bash ../scripts/ci/init-maven.sh
 
+      # Run before clean verify so the normal suite owns the final JaCoCo report.
+      - name: Verify PostgreSQL migrations, restart and ownership
+        run: bash ../scripts/ci/test-postgresql.sh
+
       - name: Verify backend and enforce coverage
         run: ./mvnw clean verify -B -ntp
 
