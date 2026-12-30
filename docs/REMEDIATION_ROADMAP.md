@@ -108,3 +108,12 @@ These are not unconditional Development/public-launch blockers in the register. 
 - Approve documented residual risk only with scope, compensating control, owner and expiry. Cost pressure is not a compensating control. Leave architecture/account/production decisions to explicit review.
 
 The two documents are currently subject to the repository's existing ignored `/docs` policy. This planning task does not change that policy, commit or push files, or perform any remediation.
+
+## 2026-12-29 — T19 / R11 progress
+
+[Isolated recovery evidence and runbook](architecture/T19_IMPLEMENTATION.md)
+cover local encrypted dump/restore, T15 ownership, authenticated persistence
+and empty-storage refusal. T19 remains open for approved owners and recovery
+targets, T18 transport, encrypted off-host access/expiry evidence and a timed
+host replacement, storage identity and rollback drill. No AWS acceptance
+or G2 sign-off is implied.
