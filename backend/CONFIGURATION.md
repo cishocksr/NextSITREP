@@ -21,7 +21,10 @@ bypass validation of the effective settings.
 
 ## Required deployment settings
 
-Set these in the runtime environment or equivalent external Spring configuration.
+For the development deployment use the [T18 file mounts](../docs/architecture/T18_IMPLEMENTATION.md).
+The Compose backend imports only spring.datasource.password, jwt.secret and va.api.key
+from a protected Spring configuration tree. Keep these values out of deployment
+environment files. The names below also describe the corresponding settings.
 No cloud credentials or environment-specific secrets belong in the image, Git,
 frontend, command-line history, or documentation. Spring's canonical property
 names are also supported, for example `spring.datasource.url` from external config.
@@ -30,7 +33,7 @@ names are also supported, for example `spring.datasource.url` from external conf
 | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | `aws-dev` or `prod`, matching the AWS account. |
 | `JWT_SECRET` | Independent random Base64-encoded key, at least 32 decoded bytes. Missing/blank, malformed, weak, and the known legacy key are rejected using the C1 checks. Length does not prove randomness; generate it with `openssl rand -base64 32`. |
-| `SPRING_DATASOURCE_URL` | Explicit single-host `jdbc:postgresql://HOST:PORT/DATABASE` URL; optional query parameters such as `sslmode=verify-full`. No embedded user/password or credential query parameters. Local `POSTGRES_*` aliases do not satisfy this requirement in deployed profiles. |
+| `SPRING_DATASOURCE_URL` | Use exactly `jdbc:postgresql://HOST:PORT/DATABASE?sslmode=verify-full&sslrootcert=/absolute/path/to/ca.crt`. No embedded user/password or credential query parameters. Local `POSTGRES_*` aliases do not satisfy this requirement in deployed profiles. |
 | `SPRING_DATASOURCE_USERNAME` | Use `nextsitrep_runtime`. PostgreSQL startup checks the session identity, memberships and effective privileges. |
 | `SPRING_DATASOURCE_PASSWORD` | Explicit, nonblank account-local database password; no fallback. Supply securely at runtime. |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated exact HTTPS public frontend origins, e.g. `https://app.example.com`. No wildcard, credentials, path, trailing slash, query, fragment, or empty list entry. Use the development hostname in AWS Development. |
@@ -40,8 +43,7 @@ names are also supported, for example `spring.datasource.url` from external conf
 | `JWT_EXPIRATION` | Deployed default `3600000` ms (one hour). Must be a positive integer; deployed maximum `86400000` ms (24 hours). Local/test default stays 24 hours. |
 | `SPRING_JPA_SHOW_SQL` | Defaults to false; true is rejected in deployments. This does not replace the separate audit of application/debug logging. |
 
-Provider, geocoding, and authentication-rate-limit variables retain their existing
-behavior. This change does not certify provider credentials, quotas, or endpoint
+Deployed profiles now require a nonblank VA API key distinct from the local placeholder. This change does not certify provider credentials, quotas, or endpoint
 readiness. Review those separately before using real data.
 
 `spring.flyway.enabled=true`, `spring.flyway.clean-disabled=true`, and

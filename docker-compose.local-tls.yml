@@ -1,0 +1,25 @@
+# Local overlay for the packaged migration job. Provide a disposable certificate
+# with SANs localhost and postgres. The key must be readable only by PostgreSQL.
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - ssl_cert_file=/run/db/server.crt
+      - -c
+      - ssl_key_file=/run/db/server.key
+      - -c
+      - hba_file=/run/db/pg_hba.conf
+    volumes:
+      - ${LOCAL_DB_TLS_DIR:?Local TLS directory required}/server.crt:/run/db/server.crt:ro
+      - ${LOCAL_DB_TLS_DIR:?Local TLS directory required}/server.key:/run/db/server.key:ro
+      - ./scripts/database/pg_hba.conf:/run/db/pg_hba.conf:ro
+  backend:
+    environment:
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/${POSTGRES_DB:?Database required}?sslmode=verify-full&sslrootcert=/run/db/ca.crt"
+    volumes:
+      - ${LOCAL_DB_TLS_DIR:?Local TLS directory required}/ca.crt:/run/db/ca.crt:ro

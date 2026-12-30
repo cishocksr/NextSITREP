@@ -1,4 +1,4 @@
-"""Isolated T19 drill. No external database URL, persistent mount or real account."""
+"""Isolated T18/T19 drill. No external database URL, persistent mount or real account."""
 import base64
 from contextlib import contextmanager
 from http.cookiejar import CookieJar
@@ -7,11 +7,13 @@ import os
 from pathlib import Path
 import re
 import secrets
+import ssl
 import subprocess
 import sys
 import tempfile
 import time
-from urllib.request import build_opener, HTTPCookieProcessor, ProxyHandler, Request
+from urllib.error import HTTPError
+from urllib.request import HTTPSHandler, build_opener, HTTPCookieProcessor, ProxyHandler, Request
 
 ROOT = Path(__file__).resolve().parents[2]
 DB = ROOT / "scripts/database"
@@ -43,7 +45,8 @@ def run(*args, data="", env=None, rejection=None):
     result = subprocess.run(args, input=data, capture_output=True, text=True, env=env, timeout=90)
     redacted(result.stderr)
     if rejection:
-        check(result.returncode == 1 and rejection in result.stderr, "unexpected rejection: " + rejection)
+        check(result.returncode == 1 and rejection in result.stderr + result.stdout,
+              "unexpected rejection: " + rejection + " " + str(re.findall(r"[a-zA-Z]+Exception", result.stderr)[-5:]))
         print("Denied:", rejection)
     else:
         check(result.returncode == 0, str(args[0]) + " failed")
@@ -63,24 +66,38 @@ class Cluster:
         self.runtime = secret()
 
     def sql(self, sql):
-        return run("docker", "exec", "-i", self.cid, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
-                   "-U", "drill_admin", "-d", self.name, data=sql)
+        return run("docker", "exec", "-i", "-u", "postgres", self.cid, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1",
+                   "-U", "postgres", "-d", self.name, data=sql)
 
     def password(self, role, value):
-        run("docker", "exec", "-i", self.cid, "psql", "-Xq", "-v", "ON_ERROR_STOP=1",
-            "-U", "drill_admin", "-d", self.name, "-c", "\\password nextsitrep_" + role,
+        run("docker", "exec", "-i", "-u", "postgres", self.cid, "psql", "-Xq", "-v", "ON_ERROR_STOP=1",
+            "-U", "postgres", "-d", self.name, "-c", "\\password nextsitrep_" + role,
             data=value + "\n" + value + "\n")
 
     def options(self, role, password):
         path = Path(self.name + "-" + role + ".pass")
-        path.write_text(f"127.0.0.1:{self.port}:{self.name}:nextsitrep_{role}:{password}\n")
-        return ["--database", self.name, "--port", self.port, "--passfile", path]
+        path.write_text(f"localhost:{self.port}:{self.name}:nextsitrep_{role}:{password}\n")
+        return ["--database", self.name, "--port", self.port, "--passfile", path,
+                "--db-host", "localhost", "--db-ca", "ca.crt"]
 
-    def migrate(self):
+    def migrate(self, url=None, rejection=None):
         output = run(JAVA, "-Dloader.main=com.veteransconnect.config.DatabaseMigration",
                      "-cp", JAR, "org.springframework.boot.loader.launch.PropertiesLauncher",
-                     data=self.migration + "\n", env={"SPRING_DATASOURCE_URL": self.url})
+                     data=self.migration + "\n", env={"SPRING_DATASOURCE_URL": url or self.url},
+                     rejection=rejection)
         redacted(output)
+
+    def probe(self, sql, rejection, **options):
+        env = dict(PATH=os.environ["PATH"], PGHOSTADDR="127.0.0.1", PGHOST="localhost",
+                   PGPORT=self.port, PGDATABASE=self.name, PGUSER="nextsitrep_runtime",
+                   PGSSLMODE="verify-full", PGSSLROOTCERT=str(Path("ca.crt").resolve()),
+                   PGPASSFILE=str(self.options("runtime", self.runtime)[5].resolve()))
+        env.update(options)
+        result = subprocess.run(["psql", "-XwAtq", "-v", "ON_ERROR_STOP=1", "-c", sql],
+                                capture_output=True, text=True, env=env, timeout=10)
+        redacted(result.stdout + result.stderr)
+        check(result.returncode != 0 and rejection in result.stderr, "expected " + rejection)
+        print("Denied:", rejection)
 
     def constraints(self):
         # PG15 can move the varchar[] -> text[] cast onto each array element
@@ -119,14 +136,38 @@ class Cluster:
 @contextmanager
 def cluster(name):
     db = Cluster(name)
+    # Bootstrap only this fresh tmpfs, then use the deployment guard and HBA unchanged.
+    bootstrap = r"""
+        until test -f /run/nextsitrep/ready; do sleep 0.2; done
+        chown postgres:postgres "$PGDATA" /run/nextsitrep/pg/server.key
+        chmod 600 /run/nextsitrep/pg/server.key
+        exec su -s /bin/sh postgres -c '
+            set -e
+            initdb --auth-local=peer --auth-host=scram-sha-256 --encoding=UTF8 --locale=C
+            printf "listen_addresses = \\047*\\047\\n" >> "$PGDATA/postgresql.conf"
+            exec sh /opt/nextsitrep/require-pgdata.sh
+        '
+    """
     db.cid = run("docker", "run", "--detach", "--rm", "--tmpfs", PGDATA + ":rw,size=256m",
-                 "-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=drill_admin", "-e", "POSTGRES_DB=" + name,
-                 "-e", "POSTGRES_PASSWORD", IMAGE, env=dict(os.environ, POSTGRES_PASSWORD=secret()))
+                 "--tmpfs", "/run/nextsitrep", "-p", "127.0.0.1::5432", "--entrypoint", "sh",
+                 IMAGE, "-ec", bootstrap)
     check(re.fullmatch("[0-9a-f]{64}", db.cid), "unexpected container id")
     try:
+        run("docker", "exec", db.cid, "mkdir", "-p", "/run/nextsitrep/pg", "/opt/nextsitrep")
+        # Write directly into the live tmpfs. Docker cp may resolve the underlying layer.
+        for f in ("server.crt", "server.key"):
+            with open(f, "rb") as material:
+                subprocess.run(["docker", "exec", "-i", db.cid, "sh", "-ec",
+                                'umask 077; cat > "/run/nextsitrep/pg/$1"', "sh", f],
+                               stdin=material, check=True, timeout=15)
+        for f in ("require-pgdata.sh", "pg_hba.conf"):
+            run("docker", "exec", "-i", db.cid, "sh", "-ec", 'cat > "/opt/nextsitrep/$1"',
+                "sh", f, data=(DB / f).read_text())
+        run("docker", "exec", db.cid, "chmod", "644", "/run/nextsitrep/pg/server.crt")
+        run("docker", "exec", db.cid, "touch", "/run/nextsitrep/ready")
         for _ in range(60):
-            if subprocess.run(["docker", "exec", db.cid, "pg_isready", "-q", "-h", "127.0.0.1",
-                               "-U", "drill_admin", "-d", name]).returncode == 0:
+            if subprocess.run(["docker", "exec", "-u", "postgres", db.cid, "pg_isready", "-q",
+                               "-U", "postgres", "-d", "postgres"], capture_output=True).returncode == 0:
                 break
             time.sleep(1)
         else:
@@ -134,7 +175,10 @@ def cluster(name):
         endpoint = run("docker", "port", db.cid, "5432/tcp")
         check(re.fullmatch(r"127\.0\.0\.1:\d+", endpoint), "non-loopback listener")
         db.port = endpoint.split(":")[1]
-        db.url = "jdbc:postgresql://" + endpoint + "/" + name
+        run("docker", "exec", "-u", "postgres", db.cid, "createdb", name)
+        db.url = (f"jdbc:postgresql://localhost:{db.port}/{name}?sslmode=verify-full"
+                  f"&sslrootcert={Path('ca.crt').resolve()}")
+        check(db.sql("SHOW ssl") == "on", "server TLS disabled")
         print(name, db.sql("SHOW server_version"))
         db.sql((DB / "roles.sql").read_text())
         db.sql((DB / "provision.sql").read_text())
@@ -143,18 +187,50 @@ def cluster(name):
         yield db
         redacted(run("docker", "logs", db.cid))
     finally:
-        run("docker", "stop", "-t", "10", db.cid)
+        if run("docker", "ps", "-q", "--filter", "id=" + db.cid):
+            run("docker", "stop", "-t", "10", db.cid)
         check(not run("docker", "ps", "-aq", "--filter", "id=" + db.cid), "cleanup failed")
         print(name, "removed")
 
 
-@contextmanager
-def application(db):
+def certificates():
+    run("openssl", "req", "-new", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
+        "-keyout", "ca.key", "-out", "ca.crt", "-subj", "/CN=DrillCA",
+        "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "subjectKeyIdentifier=hash",
+        "-addext", "keyUsage=critical,keyCertSign,cRLSign")
+    for name, san in (("server", "DNS:localhost"), ("web", "IP:127.0.0.1")):
+        run("openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes", "-keyout", name + ".key",
+            "-out", name + ".csr", "-subj", "/CN=" + name)
+        Path("extensions").write_text("basicConstraints=critical,CA:FALSE\nsubjectKeyIdentifier=hash\n"
+                                      "authorityKeyIdentifier=keyid:always\nkeyUsage=critical,digitalSignature,keyEncipherment\n"
+                                      "extendedKeyUsage=serverAuth\nsubjectAltName=" + san + "\n")
+        run("openssl", "x509", "-req", "-in", name + ".csr", "-CA", "ca.crt", "-CAkey", "ca.key",
+            "-CAcreateserial", "-days", "1", "-out", name + ".crt", "-extfile", "extensions")
+        run("openssl", "verify", "-x509_strict", "-purpose", "sslserver", "-CAfile", "ca.crt", name + ".crt")
+    Path("runtime").mkdir()
+    password = secret()
+    Path("runtime/server.ssl.key-store-password").write_text(password)
+    run("openssl", "pkcs12", "-export", "-inkey", "web.key", "-in", "web.crt", "-out",
+        "web.p12", "-passout", "stdin", data=password + "\n")
+
+
+def runtime_environment(db):
     jwt = base64.b64encode(secrets.token_bytes(32)).decode()
     CANARIES.append(jwt)
-    env = dict(SPRING_DATASOURCE_URL=db.url, SPRING_DATASOURCE_USERNAME="nextsitrep_runtime",
-               SPRING_DATASOURCE_PASSWORD=db.runtime, SPRING_PROFILES_ACTIVE="local",
-               JWT_SECRET=jwt, VA_API_KEY=secret(), SERVER_ADDRESS="127.0.0.1", SERVER_PORT="0")
+    Path("runtime/spring.datasource.password").write_text(db.runtime)
+    Path("runtime/jwt.secret").write_text(jwt)
+    Path("runtime/va.api.key").write_text(secret())
+    return dict(SPRING_DATASOURCE_URL=db.url, SPRING_DATASOURCE_USERNAME="nextsitrep_runtime",
+                SPRING_CONFIG_IMPORT=f"configtree:{Path('runtime').resolve()}/",
+                SPRING_PROFILES_ACTIVE="aws-dev", TRUSTED_PROXY_IPS="127.0.0.1",
+                CORS_ALLOWED_ORIGINS="https://app.example.test", SERVER_ADDRESS="127.0.0.1",
+                SERVER_PORT="0", SERVER_SSL_ENABLED="true", SERVER_SSL_KEY_STORE_TYPE="PKCS12",
+                SERVER_SSL_KEY_STORE=Path("web.p12").resolve().as_uri())
+
+
+@contextmanager
+def application(db):
+    env = runtime_environment(db)
     with tempfile.TemporaryFile() as log:
         app = subprocess.Popen([JAVA, "-jar", JAR], env=env, stdin=subprocess.DEVNULL,
                                stdout=log, stderr=subprocess.STDOUT)
@@ -164,11 +240,14 @@ def application(db):
                 match = re.search("Tomcat started on port ([0-9]+)", text)
                 if match and "Started VeteransConnectApplication" in text:
                     break
-                check(app.poll() is None, "application startup failed")
+                check(app.poll() is None, "application startup failed " +
+                      str(re.findall(r"[a-zA-Z]+Exception|[A-Z_]+ is required", text)[-8:]))
                 time.sleep(.5)
             else:
                 raise RuntimeError("startup timeout")
-            origin = "http://127.0.0.1:" + match[1]
+            origin = "https://127.0.0.1:" + match[1]
+            check(db.sql("SELECT bool_and(ssl) FROM pg_stat_ssl JOIN pg_stat_activity USING(pid) "
+                         "WHERE usename='nextsitrep_runtime'") == "t", "JDBC TLS missing")
             check(session(origin)("/actuator/health")["status"] == "UP", "health failed")
             yield origin
         finally:
@@ -184,7 +263,8 @@ def application(db):
 
 def session(origin):
     cookies = CookieJar()
-    client = build_opener(ProxyHandler({}), HTTPCookieProcessor(cookies))
+    client = build_opener(ProxyHandler({}), HTTPCookieProcessor(cookies),
+                          HTTPSHandler(context=ssl.create_default_context(cafile="ca.crt")))
 
     def request(path, body=None, expected=200):
         req = Request(origin + path)
@@ -196,7 +276,17 @@ def session(origin):
         with client.open(req, timeout=10) as res:
             check(res.status == expected, "unexpected HTTP status")
             return json.loads(res.read() or b"null")
+    request.cookies = cookies
     return request
+
+
+def reject_start(env, expected):
+    result = subprocess.run([JAVA, "-jar", JAR], stdin=subprocess.DEVNULL, capture_output=True,
+                            env=env, text=True, timeout=45)
+    output = result.stdout + result.stderr
+    redacted(output)
+    check(result.returncode != 0 and expected in output, "missing failure: " + expected)
+    print("Rejected startup:", expected)
 
 
 def drill():
@@ -207,14 +297,28 @@ def drill():
         "-s", data=guard, rejection="Refusing PostgreSQL startup")
     run("openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-days", "1",
         "-keyout", "private.pem", "-out", "recipient.pem", "-subj", "/CN=T19")
+    certificates()
     users = [dict(email=f"fixture{i}@example.test", password=secret()) for i in range(2)]
     saved = []
     with cluster("source_t19") as source:
-        # Exercise the valid mount path without starting a second server.
-        run("docker", "exec", "-i", source.cid, "sh", "-ec",
-            'mkdir /tmp/check && printf "#!/bin/sh\nexit 0\n" >/tmp/check/docker-entrypoint.sh && chmod 700 /tmp/check/docker-entrypoint.sh && PATH=/tmp/check:$PATH sh -s',
-            data=guard)
+        source.probe("SELECT 1", "rejects connection", PGSSLMODE="disable")
+        source.migrate(source.url.replace("localhost", "127.0.0.1"), "could not be verified")
+        source.migrate(source.url.replace("/ca.crt", "/recipient.pem"), "PKIX")
+        source.migrate(source.url.replace("/ca.crt", "/absent.crt"), "root certificate")
+        source.migrate(source.url.split("?")[0], "Expected a verify-full")
         source.migrate()
+        source.probe("SET ROLE nextsitrep_migrator", "permission denied")
+        source.probe("CREATE TABLE public.denied(id int)", "permission denied")
+        source.probe("UPDATE flyway_schema_history SET checksum=0 WHERE false", "permission denied")
+        env = runtime_environment(source)
+        Path("runtime/spring.datasource.password").unlink()
+        reject_start(env, "SPRING_DATASOURCE_PASSWORD is required")
+        Path("runtime/spring.datasource.password").write_text(source.runtime)
+        reject_start(dict(env, SPRING_DATASOURCE_USERNAME="nextsitrep_migrator"), "must be nextsitrep_runtime")
+        reject_start(dict(env, POSTGRES_PASSWORD=secret()), "POSTGRES_PASSWORD must not be supplied")
+        source.runtime = secret()
+        source.password("runtime", source.runtime)
+        reject_start(env, "password authentication failed")
         source.sql((DB / "backup-role.sql").read_text())
         password = secret()
         source.password("backup", password)
@@ -225,10 +329,18 @@ def drill():
                                                      branchOfService="ARMY", zipCode="12345"), 201)
                 saved.append(client(SAVED, dict(externalId="fixture", sourceApi="synthetic",
                                                 name="Fixture", category="HEALTHCARE", notes=secret()), 201))
+                for cookie in client.cookies:
+                    CANARIES.append(cookie.value)
+            previous = client.cookies
         snapshot = source.snapshot()
         check(all(len(rows.splitlines()) == 2 for rows in snapshot[:3]), "source counts")
         backup = ["backup", "--directory", ".", "--certificate", "recipient.pem"]
         tool(*backup, *source.options("backup", secret()), rejection="psql failed")
+        options = source.options("backup", password)
+        tool(*backup, *options[:-1], "recipient.pem", rejection="psql failed")
+        tool(*backup, *options[:-1], "missing.crt", rejection="missing CA")
+        options[5].write_text(f"wrong.example.test:{source.port}:{source.name}:nextsitrep_backup:{password}\n")
+        tool(*backup, *options[:-3], "wrong.example.test", "--db-ca", "ca.crt", rejection="psql failed")
         check(not list(Path.cwd().glob("*.cms")), "invalid backup published")
         filename, digest = tool(*backup, *source.options("backup", password)).split()
         archive = Path(filename)
@@ -260,7 +372,7 @@ def drill():
         check(target.sql("""
             SELECT count(*)=3 AND bool_and(tableowner='nextsitrep_migrator')
             FROM pg_tables WHERE schemaname='public';
-            SELECT pg_get_userbyid(datdba)='drill_admin' FROM pg_database WHERE datname=current_database();
+            SELECT pg_get_userbyid(datdba)='postgres' FROM pg_database WHERE datname=current_database();
             SELECT NOT has_schema_privilege('nextsitrep_runtime','public','CREATE')
               AND NOT has_database_privilege('nextsitrep_runtime',current_database(),'CREATE,TEMP')
               AND NOT has_table_privilege('nextsitrep_runtime','flyway_schema_history','INSERT,UPDATE,DELETE,TRUNCATE')
@@ -272,6 +384,17 @@ def drill():
               AND NOT EXISTS (SELECT FROM pg_roles WHERE rolname='nextsitrep_backup');
         """) == "t\nt\nt", "unexpected owners or grants")
         with application(target) as origin:
+            check(any(c.name == "vc_session" for c in previous), "missing source JWT")
+            foreign = session(origin)
+            for cookie in previous:
+                foreign.cookies.set_cookie(cookie)
+            try:
+                foreign(SAVED)
+            except HTTPError as error:
+                check(error.code in (401, 403), "wrong foreign session response")
+                print("Rejected source JWT under independent recovery signing key")
+            else:
+                raise RuntimeError("foreign session accepted")
             for i, user in enumerate(users):
                 client = session(origin)
                 client("/api/v1/auth/login", user)

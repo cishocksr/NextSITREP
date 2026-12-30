@@ -117,3 +117,13 @@ and empty-storage refusal. T19 remains open for approved owners and recovery
 targets, T18 transport, encrypted off-host access/expiry evidence and a timed
 host replacement, storage identity and rollback drill. No AWS acceptance
 or G2 sign-off is implied.
+
+## 2026-12-29 — T18 local evidence and T22 handoff
+
+[T18 local verification](architecture/T18_IMPLEMENTATION.md) covers deployed-profile
+JDBC, packaged migration, encrypted backup and recovery over verified TLS,
+file mounts, credential rotation and independent JWT keys. T18 stays open for
+host permissions, AWS identity and secret delivery, certificate operations,
+legacy key retirement and actual log/image checks. Carry the storage, backup,
+migration, credential withdrawal, startup and rollback sequence into T22.
+No deployed acceptance or production approval is implied.

@@ -9,18 +9,18 @@ services:
 
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required}
-      POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
 
     entrypoint: ["/bin/sh", "/opt/nextsitrep/require-pgdata.sh"]
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/database/require-pgdata.sh:/opt/nextsitrep/require-pgdata.sh:ro
+      - ./scripts/database/pg_hba.conf:/opt/nextsitrep/pg_hba.conf:ro
+      - /run/nextsitrep/pg:/run/nextsitrep/pg:ro
 
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+        - su -s /bin/sh postgres -c 'pg_isready -U postgres -d "$$POSTGRES_DB"'
       interval: 10s
       timeout: 5s
       retries: 5
@@ -42,11 +42,10 @@ services:
       SPRING_PROFILES_ACTIVE: aws-dev
       TRUSTED_PROXY_IPS: "172.19.0.10"
 
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}
+      SPRING_CONFIG_IMPORT: configtree:/run/nextsitrep/runtime/
+      SPRING_DATASOURCE_URL: "jdbc:postgresql://postgres:5432/${POSTGRES_DB:?POSTGRES_DB is required}?sslmode=verify-full&sslrootcert=/run/nextsitrep/db-ca.crt"
       SPRING_DATASOURCE_USERNAME: nextsitrep_runtime
-      SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Runtime database password required}
 
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       JWT_EXPIRATION: "3600000"
       JWT_COOKIE_NAME: nextsitrep_session
       JWT_COOKIE_SECURE: "true"
@@ -59,8 +58,13 @@ services:
       AUTH_RATE_LIMIT_TRUST_FORWARDED_HEADERS: "false"
 
       VA_API_BASE_URL: https://sandbox-api.va.gov
-      VA_API_KEY: ${VA_API_KEY:?VA_API_KEY is required}
       GEOCODING_USER_AGENT: "NextSITREP/1.0 (+https://nextsitrep.org)"
+
+    volumes:
+      - /run/nextsitrep/runtime/spring.datasource.password:/run/nextsitrep/runtime/spring.datasource.password:ro
+      - /run/nextsitrep/runtime/jwt.secret:/run/nextsitrep/runtime/jwt.secret:ro
+      - /run/nextsitrep/runtime/va.api.key:/run/nextsitrep/runtime/va.api.key:ro
+      - /run/nextsitrep/db-ca.crt:/run/nextsitrep/db-ca.crt:ro
 
     depends_on:
       postgres:

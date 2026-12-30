@@ -13,8 +13,8 @@ public final class DatabaseMigration {
 
     public static void main(String[] args) throws Exception {
         String url = System.getenv("SPRING_DATASOURCE_URL");
-        if (url == null || !StartupConfigurationValidator.isPostgresUrl(url)) {
-            throw new IllegalArgumentException("Expected a PostgreSQL URL without credentials");
+        if (url == null || !StartupConfigurationValidator.verifiedPostgresUrl(url)) {
+            throw new IllegalArgumentException("Expected a verify-full PostgreSQL URL with root CA");
         }
         String password = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8)).readLine();
         if (password == null || password.isBlank()) {

@@ -40,7 +40,8 @@ still depends on server-side ownership checks.
    Never reuse these roles across environments.
 
 2. Before each rollout run the matching verified backend JAR in an isolated
-   job with only the credential-free SPRING_DATASOURCE_URL and a private,
+   job with only the [T18 verify-full URL and mounted public CA](T18_IMPLEMENTATION.md),
+   using SPRING_DATASOURCE_URL without credentials and a private,
    single-line migration secret on stdin. Use a verified TLS connection in
    deployment. Do not use shell tracing, credential arguments or a shared
    environment file. Example from the repository root with Java 21:

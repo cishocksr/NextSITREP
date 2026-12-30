@@ -8,4 +8,8 @@ if [ "${PGDATA:-}" != /var/lib/postgresql/data ] ||
     echo 'Refusing PostgreSQL startup: expected mounted, initialized PostgreSQL 15 storage.' >&2
     exit 1
 fi
-exec docker-entrypoint.sh postgres
+exec docker-entrypoint.sh postgres \
+    -c ssl=on -c ssl_min_protocol_version=TLSv1.2 \
+    -c ssl_cert_file=/run/nextsitrep/pg/server.crt \
+    -c ssl_key_file=/run/nextsitrep/pg/server.key \
+    -c hba_file=/opt/nextsitrep/pg_hba.conf -c password_encryption=scram-sha-256

@@ -1023,3 +1023,14 @@ Flyway history, rows, permissions and authenticated reads. The development
 storage guard refused empty PGDATA locally. **R11 remains Needs Verification.**
 Off-host retention, access and expiry, real mount identity, rollback, assigned
 operators and timed AWS recovery remain outstanding. No deployment occurred.
+
+## 2026-12-29 — T18 local transport and credential evidence
+
+Following PR #39 (`4d06fb5`), the [T18 rehearsal](architecture/T18_IMPLEMENTATION.md)
+verified PostgreSQL 15.18 TLS, client identity checks, restricted file-based
+backend delivery, rejection of a rotated-out runtime password and rejection
+of a source session under an independent signing key. T15 migration and T19
+encrypted recovery succeeded locally. R01 and R03 retain their historical
+code-control assessments. **R10 remains open** for deployed identity and IAM,
+historic key retirement, rotation, image and log secrecy, and ingress evidence.
+The local run does not close R11 or demonstrate AWS recovery.

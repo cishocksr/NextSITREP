@@ -17,8 +17,9 @@ Use trusted PostgreSQL clients (tested with 16.16 against server 15.18),
 Python 3, OpenSSL with CMS AES-256-GCM and RSA-OAEP support, and a private
 working directory outside Git and Docker build contexts. Use loopback-only
 ports on an isolated trusted host. Never expose PostgreSQL publicly. The
-tool has no remote host option and does not enforce verified TLS. Deployment
-requires T18 transport and identity controls first. Use separate OS identities
+tool pins TCP to loopback and requires [T18 verified TLS](T18_IMPLEMENTATION.md).
+DB_HOST must match the certificate and passfile. DB_CA is the trusted database
+CA path, independent of the archive encryption certificate. Use separate OS identities
 and protected, ephemeral secret delivery. Disable shell tracing, debugging,
 core dumps and sensitive statement logging. Do not pass secrets on command
 lines or record row data, cookies or keys in evidence.
@@ -45,6 +46,7 @@ lines or record row data, cookies or keys in evidence.
 ```bash
 umask 077
 python3 scripts/database/recovery.py backup \
+  --db-host "$DB_HOST" --db-ca "$DB_CA" \
   --database "$SOURCE_DB" --port "$SOURCE_PORT" --passfile "$BACKUP_PASSFILE" \
   --directory "$BACKUP_DIR" --certificate "$RECIPIENT_CERT"
 ```
@@ -100,6 +102,7 @@ read-through. Only a real restore establishes database usability.
 python3 scripts/database/recovery.py restore \
   --archive "$ARCHIVE" --sha256 "$TRUSTED_SHA256" \
   --certificate "$RECIPIENT_CERT" --key "$RECOVERY_KEY" \
+  --db-host "$DB_HOST" --db-ca "$DB_CA" \
   --database "$TARGET_DB" --confirm recovery_drill01 \
   --port "$TARGET_PORT" --passfile "$MIGRATOR_PASSFILE"
 ```
@@ -166,7 +169,7 @@ services. Existing hosts were not modified.
 
 Branch `ops/t19-postgresql-backup-recovery`, main baseline `76c09ea`
 (PR #38, following PR #37). Run from the root with Docker, Java 21 selected
-via JAVA_HOME, the T15 verified packaged JAR and the tools above:
+via JAVA_HOME, a current T18 packaged JAR and the tools above. The harness now includes TLS. The evidence below records the earlier T19 run:
 
 ```bash
 python3 -Bu scripts/ci/test-recovery.py

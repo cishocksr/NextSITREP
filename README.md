@@ -106,7 +106,7 @@ Generate a development JWT secret with:
 openssl rand -base64 32
 ```
 
-`JWT_SECRET` is required for every backend runtime launch. The backend refuses to
+A JWT signing key is required for every backend runtime launch. Use `JWT_SECRET` locally and the protected `jwt.secret` file in deployment. The backend refuses to
 start with a missing, blank, malformed, shorter-than-32-byte, or known legacy key.
 The length requirement applies to decoded bytes, not Base64 characters. Supply the
 value through your shell/IDE or Compose environment; do not commit it or send it to
@@ -170,10 +170,12 @@ contract, infrastructure requirements, changed files, and verification evidence.
 
 ## Running Locally
 
-Start PostgreSQL:
+For a fresh local database prepare [local PostgreSQL TLS](docs/architecture/T18_IMPLEMENTATION.md#local-development)
+first. Keep the overlay active for the database and the optional full stack.
 
 ```bash
-docker-compose up -d postgres
+export COMPOSE_FILE=docker-compose.yml:docker-compose.local-tls.yml
+docker compose up -d postgres
 ```
 
 Before the first backend launch, [provision the database roles and run the migration job](docs/architecture/T15_IMPLEMENTATION.md). Repeat the migration job before each upgrade. Existing volumes need a reviewed ownership transition.

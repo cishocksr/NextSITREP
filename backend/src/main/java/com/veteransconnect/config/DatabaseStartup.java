@@ -3,6 +3,7 @@ package com.veteransconnect.config;
 import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -11,11 +12,15 @@ import javax.sql.DataSource;
 @Configuration(proxyBeanMethods = false)
 class DatabaseStartup {
     @Bean
-    FlywayMigrationStrategy validateBeforeServing(DataSource dataSource) {
+    FlywayMigrationStrategy validateBeforeServing(DataSource dataSource, Environment environment) {
         return flyway -> {
             var jdbc = new JdbcTemplate(dataSource);
             String product = jdbc.execute((ConnectionCallback<String>)
                     connection -> connection.getMetaData().getDatabaseProductName());
+            if (environment.matchesProfiles("deploy") && !Boolean.TRUE.equals(jdbc.queryForObject(
+                    "SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()", Boolean.class))) {
+                throw new IllegalStateException("Encrypted PostgreSQL session required");
+            }
             if ("H2".equals(product)) {
                 flyway.migrate(); // Existing in-memory test fixtures start empty.
                 return;

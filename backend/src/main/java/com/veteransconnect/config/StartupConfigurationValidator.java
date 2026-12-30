@@ -50,7 +50,24 @@ public final class StartupConfigurationValidator implements EnvironmentPostProce
                 errors.add("SPRING_DATASOURCE_URL must be a single-host PostgreSQL JDBC URL with a database name "
                         + "and no embedded user/password; supply credentials separately");
             }
-            required(environment, "spring.datasource.username", "SPRING_DATASOURCE_USERNAME", errors);
+            String user = required(environment, "spring.datasource.username", "SPRING_DATASOURCE_USERNAME", errors);
+            if (deployed) {
+                if (url != null && !verifiedPostgresUrl(url)) {
+                    errors.add("SPRING_DATASOURCE_URL requires verify-full and an absolute root CA path");
+                }
+                if (user != null && !"nextsitrep_runtime".equals(user)) {
+                    errors.add("SPRING_DATASOURCE_USERNAME must be nextsitrep_runtime");
+                }
+                for (String field : List.of("POSTGRES_PASSWORD", "PGPASSWORD", "T15_MIGRATION_PASSWORD",
+                        "MIGRATION_PASSWORD", "BACKUP_PASSWORD", "spring.datasource.hikari.jdbc-url",
+                        "spring.datasource.hikari.username", "spring.datasource.hikari.password")) {
+                    if (!value(environment, field).isBlank()) {
+                        errors.add(field + " must not be supplied to the deployed backend");
+                    }
+                }
+                String apiKey = required(environment, "va.api.key", "VA_API_KEY", errors);
+                if ("your-va-api-key-here".equals(apiKey)) errors.add("VA_API_KEY is required");
+            }
             required(environment, "spring.datasource.password", "SPRING_DATASOURCE_PASSWORD", errors);
         }
 
@@ -154,6 +171,13 @@ public final class StartupConfigurationValidator implements EnvironmentPostProce
             // Unresolved placeholders can include sensitive configuration; discard the cause.
             return "";
         }
+    }
+
+    // Allow only the reviewed driver options. Reject duplicates and custom SSL factories.
+    static boolean verifiedPostgresUrl(String value) {
+        return isPostgresUrl(value) && value.matches(
+                "jdbc:postgresql://[a-zA-Z0-9.-]+(:[0-9]+)?/[a-zA-Z0-9_-]+[?]"
+                        + "sslmode=verify-full&sslrootcert=/[a-zA-Z0-9_./-]+");
     }
 
     static boolean isPostgresUrl(String value) {
