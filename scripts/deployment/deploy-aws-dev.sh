@@ -5,8 +5,8 @@ set -Eeuo pipefail
 # Deploys reviewed origin/main only. Does not run Terraform or modify SSM parameters.
 APP_DIR="/opt/nextsitrep/app"
 COMPOSE_FILE="docker-compose.aws-dev.yml"
-APP_ENV=".env"
-VA_ENV="/etc/nextsitrep/secrets/va-api.env"
+APP_ENV="/etc/nextsitrep/compose.env"
+RUNTIME_DIR="/run/nextsitrep/runtime"
 BRANCH="main"
 DRY_RUN=false
 PREVIOUS_COMMIT=""
@@ -37,17 +37,20 @@ cd "$APP_DIR"
 for tool in git docker sudo; do
   command -v "$tool" >/dev/null 2>&1 || fail "Missing command: $tool"
 done
-[[ -f "$COMPOSE_FILE" && -f "$APP_ENV" ]] || fail "Missing Compose file or application .env"
+[[ -f "$COMPOSE_FILE" && -f "$APP_ENV" ]] || fail "Missing Compose file or nonsecret compose.env"
 [[ -f backend/Dockerfile && -f frontend/Dockerfile ]] || fail "Missing Dockerfile"
 [[ "$(git branch --show-current)" == "$BRANCH" ]] || fail "Expected branch $BRANCH"
 [[ -z "$(git status --porcelain --untracked-files=no)" ]] || fail "Tracked working tree is dirty"
 # The EC2 operator must be authorized to run Docker Compose with sudo.
 sudo -n true || fail "Noninteractive sudo authorization is required"
-sudo test -f "$VA_ENV" || fail "Protected VA environment file missing"
+for file in spring.datasource.password jwt.secret va.api.key; do
+  sudo test -s "$RUNTIME_DIR/$file" || fail "Missing runtime secret file"
+done
+sudo test -s /run/nextsitrep/db-ca.crt || fail "Missing database trust anchor"
 sudo docker compose version >/dev/null || fail "Docker Compose plugin unavailable"
 
 compose() {
-  sudo docker compose --env-file "$APP_ENV" --env-file "$VA_ENV" -f "$COMPOSE_FILE" "$@"
+  sudo docker compose --env-file "$APP_ENV" -f "$COMPOSE_FILE" "$@"
 }
 
 log 'NextSITREP — Development deployment'
@@ -60,7 +63,7 @@ if [[ "$DRY_RUN" == true ]]; then
 DRY RUN: No Git fetch, code update, build, or container change performed.
 Actual deployment will:
   1. Fetch and fast-forward to reviewed origin/main.
-  2. Validate Compose using both protected environment files.
+  2. Validate Compose with nonsecret settings and separate runtime file mounts.
   3. Build frontend and backend images.
   4. Recreate backend and frontend only (no dependencies).
   5. Check backend container health and frontend HTTP response.

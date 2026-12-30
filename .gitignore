@@ -27,6 +27,17 @@ logs/
 
 # Database
 *.db
+*.cms
+*.pass
+.pgpass
+spring.datasource.password
+jwt.secret
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+*.jks
 
 # AI-generated docs and drafts
 

@@ -29,12 +29,14 @@ def private(path, directory=False):
             "expected an owner-only file or directory")
 
 
-def run(args, data=None, passfile=None):
+def run(args, data=None, connection=None):
     # Do not inherit PGHOST, service files, passwords, startup SQL or client options.
     env = {"PATH": os.environ["PATH"], "LC_ALL": "C", "PGCONNECT_TIMEOUT": "5",
            "PGREQUIREAUTH": "scram-sha-256"}
-    if passfile:
-        env["PGPASSFILE"] = str(passfile.absolute())
+    if connection:
+        env.update(PGPASSFILE=str(connection.passfile.absolute()), PGHOSTADDR="127.0.0.1",
+                   PGSSLMODE="verify-full", PGSSLROOTCERT=str(connection.db_ca.absolute()),
+                   PGSSLMINPROTOCOLVERSION="TLSv1.2", PGGSSENCMODE="disable")
     result = subprocess.run(args, input=data or b"", capture_output=True, env=env)
     require(result.returncode == 0, args[0] + " failed (diagnostics withheld)")
     return result.stdout
@@ -44,7 +46,9 @@ def connect(args, role, check):
     private(args.passfile)
     require(re.fullmatch("[a-z][a-z0-9_]{0,62}", args.database) and 1 <= args.port <= 65535,
             "invalid database or port")
-    options = ["-w", "-h", "127.0.0.1", "-p", str(args.port), "-U", role, "-d", args.database]
+    require(args.db_ca.is_file() and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", args.db_host),
+            "missing CA or invalid database identity")
+    options = ["-w", "-h", args.db_host, "-p", str(args.port), "-U", role, "-d", args.database]
     sql = f"""
         SELECT current_database()='{args.database}' AND session_user=current_user
           AND current_user='{role}' AND current_setting('server_version_num')::int / 10000=15
@@ -53,7 +57,7 @@ def connect(args, role, check):
           AND NOT has_database_privilege(current_database(),'CREATE,TEMP')
           AND ({check}) FROM pg_roles r WHERE rolname=current_user
     """
-    value = run(["psql", "-XAtq", *options, "-v", "ON_ERROR_STOP=1", "-c", sql], passfile=args.passfile)
+    value = run(["psql", "-XAtq", *options, "-v", "ON_ERROR_STOP=1", "-c", sql], connection=args)
     require(value.strip() == b"t", "database identity, privileges or inventory rejected")
     return options
 
@@ -71,7 +75,7 @@ def backup(args):
     """)
     tables = ["--table=public." + t for t in TABLES]
     dump = run(["pg_dump", *options, "-Fc", "--no-acl", "--strict-names", *tables],
-               passfile=args.passfile)
+               connection=args)
     inspect_archive(dump)
     encrypted = run(["openssl", "cms", "-encrypt", "-binary", "-aes-256-gcm", "-outform", "DER",
                      "-recip", str(args.certificate), "-keyopt", "rsa_padding_mode:oaep"], dump)
@@ -119,7 +123,7 @@ def recover(args):
                             AND pid<>pg_backend_pid())
         """)
         run(["pg_restore", *options, "--single-transaction", "--exit-on-error",
-             "--no-owner", "--no-acl"], dump, args.passfile)
+             "--no-owner", "--no-acl"], dump, args)
     print(args.action + " succeeded")
 
 
@@ -133,6 +137,8 @@ def main():
         if action != "verify":
             cmd.add_argument("--database", required=True)
             cmd.add_argument("--port", type=int, required=True)
+            cmd.add_argument("--db-host", required=True, help="certificate identity, TCP remains loopback")
+            cmd.add_argument("--db-ca", type=Path, required=True)
             cmd.add_argument("--passfile", type=Path, required=True)
         if action == "backup":
             cmd.add_argument("--directory", type=Path, required=True)

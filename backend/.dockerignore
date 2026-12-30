@@ -24,6 +24,12 @@
 **/*.key
 **/*.p12
 **/*.pfx
+**/*.crt
+**/*.jks
+**/*.password
+**/*.pass
+**/.pgpass
+**/*.cms
 **/.git
 **/.git/**
 **/.DS_Store

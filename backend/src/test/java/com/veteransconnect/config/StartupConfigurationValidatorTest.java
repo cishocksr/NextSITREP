@@ -37,8 +37,9 @@ class StartupConfigurationValidatorTest {
         settings.put("spring.profiles.active", profile);
         settings.put("spring.main.banner-mode", "off");
         settings.put("JWT_SECRET", Base64.getEncoder().encodeToString(key));
-        settings.put("SPRING_DATASOURCE_URL", "jdbc:postgresql://database.internal:5432/nextsitrep?sslmode=verify-full");
-        settings.put("SPRING_DATASOURCE_USERNAME", "runtime_user");
+        settings.put("SPRING_DATASOURCE_URL", "jdbc:postgresql://database.internal:5432/nextsitrep?sslmode=verify-full&sslrootcert=/run/test/ca.crt");
+        settings.put("SPRING_DATASOURCE_USERNAME", "nextsitrep_runtime");
+        settings.put("VA_API_KEY", "synthetic");
         settings.put("SPRING_DATASOURCE_PASSWORD", "synthetic-password-for-config-tests");
         settings.put("CORS_ALLOWED_ORIGINS", "https://app.example.test");
         settings.put("TRUSTED_PROXY_IPS", "127.0.0.1,::1");
@@ -83,7 +84,7 @@ class StartupConfigurationValidatorTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"JWT_SECRET", "SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_USERNAME",
-            "SPRING_DATASOURCE_PASSWORD", "CORS_ALLOWED_ORIGINS"})
+            "SPRING_DATASOURCE_PASSWORD", "CORS_ALLOWED_ORIGINS", "VA_API_KEY"})
     void requiredDeploymentSettingsCannotBeMissingOrBlank(String name) {
         for (String value : new String[]{null, "", " "}) {
             var settings = validSettings("prod");
@@ -259,4 +260,24 @@ class StartupConfigurationValidatorTest {
         fails(settings, message);
     }
 
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "?sslmode=prefer", "?sslmode=require", "?sslmode=verify-ca",
+            "?sslmode=verify-full", "?sslmode=verify-full&sslrootcert=relative",
+            "?sslmode=verify-full&sslrootcert=/ca&sslmode=disable",
+            "?sslmode=verify-full&sslrootcert=/ca&sslfactory=custom"})
+    void deploymentsRequireVerifiedDatabaseIdentity(String options) {
+        var settings = validSettings("prod");
+        settings.put("SPRING_DATASOURCE_URL", "jdbc:postgresql://db/app" + options);
+        fails(settings, "requires verify-full");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"POSTGRES_PASSWORD", "PGPASSWORD", "MIGRATION_PASSWORD", "BACKUP_PASSWORD",
+            "spring.datasource.hikari.jdbc-url", "spring.datasource.hikari.username", "spring.datasource.hikari.password"})
+    void deploymentRejectsAlternateCredentials(String key) {
+        var settings = validSettings("aws-dev");
+        settings.put(key, "rejected-sentinel");
+        assertThat(fails(settings, key + " must not be supplied").getMessage()).doesNotContain("rejected-sentinel");
+    }
 }
