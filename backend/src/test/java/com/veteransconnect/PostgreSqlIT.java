@@ -4,6 +4,7 @@ import com.veteransconnect.dto.SavedResourceResponse;
 import com.veteransconnect.service.SavedResourceService;
 import org.assertj.core.api.ThrowableAssert;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.exception.FlywayValidateException;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -28,56 +29,93 @@ import java.util.UUID;
 import static com.veteransconnect.support.SavedResourceFixtures.request;
 import static org.assertj.core.api.Assertions.*;
 
-/** Run via scripts/ci/test-postgresql.sh. Each invocation owns two empty PostgreSQL databases. */
+/** Run via scripts/ci/test-postgresql.sh. This phase receives only runtime credentials. */
 class PostgreSqlIT {
     private static final String SAVED = "/api/v1/resources/saved";
     private static final String ALICE = "alice@example.test";
     private static final String BOB = "bob@example.test";
 
-    private static String url(String database) {
+    static String url(String database) {
         int port = Integer.parseInt(System.getenv("T11_PORT"));
         return "jdbc:postgresql://127.0.0.1:" + port + "/" + database;
     }
 
-    private static JdbcTemplate emptyDatabase(String name) throws SQLException {
-        var source = new DriverManagerDataSource(url(name), "t11", System.getenv("SPRING_DATASOURCE_PASSWORD"));
-        try (var connection = source.getConnection()) {
-            assertThat(connection.getMetaData().getDatabaseProductName()).isEqualTo("PostgreSQL");
-            assertThat(connection.getMetaData().getDatabaseMajorVersion()).isEqualTo(15);
-            assertThat(connection.getCatalog()).isEqualTo(name);
-            System.out.println("T11 PostgreSQL " + connection.getMetaData().getDatabaseProductVersion());
-        }
-        var jdbc = new JdbcTemplate(source);
-        assertThat(jdbc.queryForObject("select count(*) from pg_tables where schemaname='public'", Integer.class))
-                .isZero();
-        return jdbc;
+    @Test
+    void pendingAndInvalidMigrationsPreventStartup() {
+        assertThatThrownBy(() -> start("t15_pending").close())
+                .hasStackTraceContaining("Pending database migrations require the migration job");
+        assertThatThrownBy(() -> start("t15_invalid").close())
+                .hasRootCauseInstanceOf(FlywayValidateException.class)
+                .hasStackTraceContaining("checksum mismatch");
+    }
+
+    private static ConfigurableApplicationContext start(String database) {
+        assertThat(System.getenv().keySet()).doesNotContain("T15_MIGRATION_PASSWORD", "POSTGRES_PASSWORD",
+                "SPRING_FLYWAY_USER", "SPRING_FLYWAY_PASSWORD");
+        return SpringApplication.run(VeteransConnectApplication.class,
+                "--spring.profiles.active=test", "--server.address=127.0.0.1", "--server.port=0",
+                "--spring.datasource.url=" + url(database), "--spring.datasource.username=nextsitrep_runtime",
+                "--spring.datasource.driver-class-name=org.postgresql.Driver",
+                "--spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect");
+    }
+
+    private static JdbcTemplate runtimeDatabase() {
+        return new JdbcTemplate(new DriverManagerDataSource(url("t11"), "nextsitrep_runtime",
+                System.getenv("SPRING_DATASOURCE_PASSWORD")));
     }
 
     @Test
-    void upgradeFromV1PreservesLegacyDataAndEnforcesV2() throws SQLException {
-        var jdbc = emptyDatabase("t11_upgrade");
-        var source = jdbc.getDataSource();
-        Flyway.configure().dataSource(source).target("1").load().migrate();
-        UUID id = UUID.randomUUID();
-        jdbc.update("""
-                insert into users (id,email,first_name,last_name,branch_of_service,zip_code,
-                                   password_hash,created_at,updated_at)
-                values (?,?,'Fixture','Tester','MARINES','12345','synthetic',now(),now())
-                """, id, ALICE);
-        var flyway = Flyway.configure().dataSource(source).load();
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
-        flyway.validate();
-        assertThat(jdbc.queryForObject("select branch_of_service from users where id=?", String.class, id))
-                .isEqualTo("MARINE_CORPS");
-        assertState("23514", () -> jdbc.update("update users set branch_of_service='MARINES' where id=?", id));
+    void ownershipAndEffectiveGrantsAreRestricted() {
+        var jdbc = runtimeDatabase();
+        assertThat(jdbc.queryForObject("""
+                select current_user = 'nextsitrep_runtime' and session_user = current_user
+                    and not (rolsuper or rolcreatedb or rolcreaterole or rolinherit or rolreplication or rolbypassrls)
+                    and not exists (select from pg_auth_members where member=r.oid)
+                    and not has_database_privilege(current_database(),'CREATE,TEMPORARY')
+                    and not has_schema_privilege('public','CREATE')
+                    and not has_table_privilege('users','UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                    and not has_table_privilege('saved_resources','UPDATE,TRUNCATE,REFERENCES,TRIGGER')
+                    and not has_table_privilege('flyway_schema_history','INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+                from pg_roles r where rolname=current_user
+                """, Boolean.class)).isTrue();
+        assertThat(jdbc.queryForObject("""
+                select pg_get_userbyid(datdba) from pg_database where datname=current_database()
+                """, String.class)).isEqualTo("t11_admin");
+        assertThat(jdbc.queryForList("select tableowner from pg_tables where schemaname='public'", String.class))
+                .containsOnly("nextsitrep_migrator").hasSize(3);
+        assertThat(jdbc.queryForList("""
+                select column_name from information_schema.columns where table_schema='public'
+                    and table_name='saved_resources' and has_column_privilege('saved_resources',column_name,'UPDATE')
+                """, String.class)).containsExactlyInAnyOrder("notes", "updated_at");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from (
+                    select datacl as acl from pg_database where datname=current_database()
+                    union all select nspacl from pg_namespace where nspname='public'
+                    union all select attacl from pg_attribute where attrelid in
+                        ('users'::regclass,'saved_resources'::regclass,'flyway_schema_history'::regclass)
+                    union all select relacl from pg_class where relnamespace='public'::regnamespace and relkind='r'
+                ) objects cross join lateral aclexplode(acl) a where grantee=0 or (is_grantable
+                    and grantee='nextsitrep_runtime'::regrole)
+                """, Integer.class)).isZero();
     }
 
-    private static ConfigurableApplicationContext start() {
-        return SpringApplication.run(VeteransConnectApplication.class,
-                "--spring.profiles.active=test", "--server.address=127.0.0.1", "--server.port=0",
-                "--spring.datasource.url=" + url("t11"), "--spring.datasource.username=t11",
-                "--spring.datasource.driver-class-name=org.postgresql.Driver",
-                "--spring.jpa.database-platform=org.hibernate.dialect.PostgreSQLDialect");
+    @Test
+    void runtimeCannotAdministerOrRewriteSchemaHistoryOrOwnership() {
+        var jdbc = runtimeDatabase();
+        for (String sql : java.util.List.of(
+                "create table public.denied (id int)", "create temporary table denied (id int)",
+                "create schema denied", "alter table users add column denied int",
+                "create role denied", "create database denied", "set role nextsitrep_migrator",
+                "set role t11_admin", "truncate saved_resources",
+                "update users set password_hash='denied' where false", "delete from users where false",
+                "update saved_resources set user_id=null where false",
+                "update flyway_schema_history set checksum=0 where false",
+                "delete from flyway_schema_history where false",
+                "insert into flyway_schema_history default values", "truncate flyway_schema_history")) {
+            assertThatThrownBy(() -> jdbc.execute(sql)).as(sql)
+                    .rootCause().isInstanceOfSatisfying(SQLException.class, error ->
+                            assertThat(error.getSQLState()).isEqualTo("42501"));
+        }
     }
 
     private static void verifyApplicationDatabase(ConfigurableApplicationContext app) {
@@ -92,10 +130,10 @@ class PostgreSqlIT {
     }
 
     @Test
-    void migrateAuthenticatePersistRestartAndDelete() throws Exception {
-        var jdbc = emptyDatabase("t11");
+    void authenticatePersistRestartAndDelete() throws Exception {
+        var jdbc = runtimeDatabase();
         SavedResourceResponse updated;
-        try (var app = start()) {
+        try (var app = start("t11")) {
             verifyApplicationDatabase(app);
             try (var alice = new Session(app); var bob = new Session(app)) {
                 alice.register(ALICE);
@@ -125,7 +163,7 @@ class PostgreSqlIT {
             }
         }
         assertThat(jdbc.queryForObject("select count(*) from saved_resources", Integer.class)).isEqualTo(2);
-        try (var restarted = start(); var alice = new Session(restarted); var bob = new Session(restarted)) {
+        try (var restarted = start("t11"); var alice = new Session(restarted); var bob = new Session(restarted)) {
             verifyApplicationDatabase(restarted);
             alice.login(ALICE);
             bob.login(BOB);
@@ -161,11 +199,13 @@ class PostgreSqlIT {
                     from saved_resources where id=?
                     """, UUID.randomUUID(), row.id());
         }));
-        assertState("23503", () -> jdbc.update("update saved_resources set user_id=? where id=?",
-                UUID.randomUUID(), row.id()));
+        assertState("23503", () -> jdbc.update("""
+                insert into saved_resources (id,user_id,external_id,source_api,resource_name,category,saved_at,updated_at)
+                values (?,?,'orphan','synthetic','Fixture','HEALTHCARE',now(),now())
+                """, UUID.randomUUID(), UUID.randomUUID()));
     }
 
-    private static void assertState(String state, ThrowableAssert.ThrowingCallable operation) {
+    static void assertState(String state, ThrowableAssert.ThrowingCallable operation) {
         assertThatThrownBy(operation).isInstanceOf(DataIntegrityViolationException.class)
                 .rootCause().isInstanceOfSatisfying(SQLException.class, error ->
                         assertThat(error.getSQLState()).isEqualTo(state));

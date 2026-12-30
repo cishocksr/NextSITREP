@@ -87,13 +87,14 @@ Create the root Docker Compose environment file:
 cp .env.example .env
 ```
 
-Docker Compose reads this file automatically. If you run the backend directly with Maven, provide the same values through your shell or IDE environment. At minimum, set:
+Docker Compose reads this file automatically. If you run the backend directly with Maven, supply only application settings through your shell or IDE. Keep the PostgreSQL administrator password out of the backend environment. For local Compose, set at minimum:
 
 ```text
 SPRING_PROFILES_ACTIVE=local
 POSTGRES_DB=veteran_connection
 POSTGRES_USER=postgres
-POSTGRES_PASSWORD=<local-password>
+POSTGRES_PASSWORD=<local-admin-password>
+SPRING_DATASOURCE_PASSWORD=<distinct-runtime-password>
 JWT_SECRET=<base64-encoded-32-byte-secret>
 VA_API_KEY=<your-va-facilities-sandbox-key>
 CORS_ALLOWED_ORIGINS=http://localhost:3000
@@ -175,7 +176,9 @@ Start PostgreSQL:
 docker-compose up -d postgres
 ```
 
-Run the backend after setting the needed backend environment variables:
+Before the first backend launch, [provision the database roles and run the migration job](docs/architecture/T15_IMPLEMENTATION.md). Repeat the migration job before each upgrade. Existing volumes need a reviewed ownership transition.
+
+Run the backend with the runtime password and application environment:
 
 ```bash
 backend/mvnw -f backend/pom.xml spring-boot:run
@@ -200,7 +203,7 @@ Start PostgreSQL with pgAdmin:
 docker-compose --profile tools up -d
 ```
 
-Start the full stack in Docker:
+After provisioning and migration, start the full stack in Docker:
 
 ```bash
 docker-compose --profile full-stack up --build
