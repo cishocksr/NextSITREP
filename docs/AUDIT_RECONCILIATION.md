@@ -1034,3 +1034,14 @@ encrypted recovery succeeded locally. R01 and R03 retain their historical
 code-control assessments. **R10 remains open** for deployed identity and IAM,
 historic key retirement, rotation, image and log secrecy, and ingress evidence.
 The local run does not close R11 or demonstrate AWS recovery.
+
+## 2026-12-30 — T22 local release evidence
+
+On baseline 12b3135, [T22](architecture/T22_IMPLEMENTATION.md) exercised a
+synthetic pre-T15 database, encrypted socket export, isolated restore, role
+transition, guarded TLS restart, packaged upgrade and authenticated reads
+through Next. The same SHA was rechecked without replacing applications.
+Candidate marker scans and fault-injection tests passed. This evidence does
+not establish hosted CI results, live Development provenance, protected AWS
+delivery, off-host recovery or actual older-image rollback. Preserve the
+existing R07, R10 and R11 release gates.

@@ -127,3 +127,11 @@ host permissions, AWS identity and secret delivery, certificate operations,
 legacy key retirement and actual log/image checks. Carry the storage, backup,
 migration, credential withdrawal, startup and rollback sequence into T22.
 No deployed acceptance or production approval is implied.
+
+## 2026-12-30 — T22 local progress
+
+[Runbook and results](architecture/T22_IMPLEMENTATION.md) record the local
+legacy transition and private full-stack rehearsal. T22 remains open for
+an owner-approved Development rehearsal with verified release provenance,
+host and volume identity, off-host recovery, real prior-image rollback and
+traffic approval. No deployment or automatic promotion was performed.
