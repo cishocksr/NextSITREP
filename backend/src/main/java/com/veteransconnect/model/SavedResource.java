@@ -4,6 +4,7 @@ import com.veteransconnect.model.enums.ResourceCategory;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.LocalDateTime;
@@ -13,6 +14,7 @@ import java.util.UUID;
  * Represents a resource that a veteran has chosen to save to their personal library.
  */
 @Entity
+@DynamicUpdate // Runtime can update only notes and the generated update timestamp.
 @Table(
         name = "saved_resources",
         uniqueConstraints = {

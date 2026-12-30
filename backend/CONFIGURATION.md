@@ -31,7 +31,7 @@ names are also supported, for example `spring.datasource.url` from external conf
 | `SPRING_PROFILES_ACTIVE` | `aws-dev` or `prod`, matching the AWS account. |
 | `JWT_SECRET` | Independent random Base64-encoded key, at least 32 decoded bytes. Missing/blank, malformed, weak, and the known legacy key are rejected using the C1 checks. Length does not prove randomness; generate it with `openssl rand -base64 32`. |
 | `SPRING_DATASOURCE_URL` | Explicit single-host `jdbc:postgresql://HOST:PORT/DATABASE` URL; optional query parameters such as `sslmode=verify-full`. No embedded user/password or credential query parameters. Local `POSTGRES_*` aliases do not satisfy this requirement in deployed profiles. |
-| `SPRING_DATASOURCE_USERNAME` | Explicit, nonblank application database username. Use an account-local least-privilege role; no `postgres` fallback. Role permissions are not inspected by configuration validation. |
+| `SPRING_DATASOURCE_USERNAME` | Use `nextsitrep_runtime`. PostgreSQL startup checks the session identity, memberships and effective privileges. |
 | `SPRING_DATASOURCE_PASSWORD` | Explicit, nonblank account-local database password; no fallback. Supply securely at runtime. |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated exact HTTPS public frontend origins, e.g. `https://app.example.com`. No wildcard, credentials, path, trailing slash, query, fragment, or empty list entry. Use the development hostname in AWS Development. |
 | `JWT_COOKIE_SECURE` | Defaults to `true`; any deployment override other than true is rejected. Session and CSRF cookies are Secure even when TLS terminates before Spring. |
@@ -47,8 +47,11 @@ readiness. Review those separately before using real data.
 `spring.flyway.enabled=true`, `spring.flyway.clean-disabled=true`, and
 `spring.jpa.hibernate.ddl-auto=validate` are startup invariants. Attempts to disable
 migrations, enable Flyway clean, or switch Hibernate to update/create are rejected.
-Migration SQL is unchanged. Existing migrations must succeed and Hibernate must
-validate the migrated database before the full application becomes ready.
+Run the [T15 migration job](../docs/architecture/T15_IMPLEMENTATION.md) first.
+On PostgreSQL, Flyway checks for pending migrations and validates applied migrations
+without running them. Hibernate then validates the schema. Never supply
+`SPRING_FLYWAY_URL`, `SPRING_FLYWAY_USER` or `SPRING_FLYWAY_PASSWORD` to Spring.
+Only the in-memory H2 test fixture runs migrations during application startup.
 
 ## Local development and Compose compatibility
 
@@ -62,9 +65,10 @@ SPRING_PROFILES_ACTIVE=local ./backend/mvnw -f backend/pom.xml spring-boot:run
 `backend/.env.example` is a template, not an automatically loaded Spring file.
 Compose reads the root `.env`; direct Maven/IDE launches require exported variables
 or IDE configuration. The local profile supports existing `POSTGRES_HOST`,
-`POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` settings,
-or explicit `SPRING_DATASOURCE_*` overrides. Only this profile supplies the former
-localhost/postgres defaults and non-Secure cookie default for local HTTP.
+`POSTGRES_PORT` and `POSTGRES_DB` settings or an explicit JDBC URL. The local
+username defaults to `nextsitrep_runtime`. Supply `SPRING_DATASOURCE_PASSWORD`
+separately. `POSTGRES_USER` and `POSTGRES_PASSWORD` belong to database initialization.
+The local profile retains the non-Secure cookie default for local HTTP.
 
 **Compatibility change:** the repository Compose definition explicitly pins
 `local`. Its `SPRING_PROFILES_ACTIVE` no longer comes from root `.env`. Existing

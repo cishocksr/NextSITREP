@@ -96,6 +96,11 @@ public final class StartupConfigurationValidator implements EnvironmentPostProce
             errors.add("CORS_ALLOWED_ORIGINS must contain exact " + (deployed ? "HTTPS" : "HTTP(S)")
                     + " origins without wildcards, credentials, paths, queries, or fragments");
         }
+        for (String field : List.of("spring.flyway.url", "spring.flyway.user", "spring.flyway.password")) {
+            if (!value(environment, field).isBlank()) {
+                errors.add(field + " must not be supplied to the application");
+            }
+        }
         if (!"true".equalsIgnoreCase(value(environment, "spring.flyway.enabled"))) {
             errors.add("spring.flyway.enabled must remain true");
         }
@@ -151,7 +156,7 @@ public final class StartupConfigurationValidator implements EnvironmentPostProce
         }
     }
 
-    private static boolean isPostgresUrl(String value) {
+    static boolean isPostgresUrl(String value) {
         if (!value.startsWith("jdbc:postgresql://")) return false;
         try {
             URI uri = URI.create(value.substring("jdbc:".length()));

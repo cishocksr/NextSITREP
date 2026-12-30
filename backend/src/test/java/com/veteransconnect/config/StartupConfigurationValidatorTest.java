@@ -150,6 +150,9 @@ class StartupConfigurationValidatorTest {
     @ParameterizedTest
     @CsvSource({"security.jwt.cookie-same-site,Invalid,JWT_COOKIE_SAME_SITE",
             "security.jwt.cookie-name,invalid;name,JWT_COOKIE_NAME",
+            "spring.flyway.user,synthetic,spring.flyway.user",
+            "spring.flyway.password,synthetic,spring.flyway.password",
+            "spring.flyway.url,synthetic,spring.flyway.url",
             "spring.flyway.enabled,false,spring.flyway.enabled",
             "spring.flyway.clean-disabled,false,spring.flyway.clean-disabled",
             "spring.jpa.hibernate.ddl-auto,update,spring.jpa.hibernate.ddl-auto",
@@ -201,8 +204,10 @@ class StartupConfigurationValidatorTest {
         var settings = validSettings("local");
         settings.remove("TRUSTED_PROXY_IPS");
         settings.keySet().removeIf(key -> key.startsWith("SPRING_DATASOURCE_") || key.equals("CORS_ALLOWED_ORIGINS"));
+        settings.put("SPRING_DATASOURCE_PASSWORD", "synthetic-runtime");
         try (var context = start(settings)) {
             var environment = context.getEnvironment();
+            assertThat(environment.getProperty("spring.datasource.username")).isEqualTo("nextsitrep_runtime");
             assertThat(environment.getProperty("spring.datasource.url"))
                     .isEqualTo("jdbc:postgresql://localhost:5432/veteran_connection");
             assertThat(environment.getProperty("security.jwt.cookie-secure")).isEqualTo("false");

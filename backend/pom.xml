@@ -29,6 +29,7 @@
 	</scm>
 	<properties>
 		<java.version>21</java.version>
+		<start-class>com.veteransconnect.VeteransConnectApplication</start-class>
 		<jacoco.version>0.8.14</jacoco.version>
 		<!-- Test-only: H2 2.4.240 retains a closed session in migrated CHECK(IN) constraints.
 		     Fixed upstream: https://github.com/h2database/h2database/pull/4311 -->
