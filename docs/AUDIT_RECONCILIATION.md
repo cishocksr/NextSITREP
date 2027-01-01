@@ -304,6 +304,8 @@ Development blocker: **Yes**. Production blocker: **Yes**. Implementation order:
 **High · Partially Fixed · Abuse prevention · Confirmed gap**  
 Development blocker: **No**. Production blocker: **Yes**. Implementation order: **P1**.
 
+**2026-12-31 · [T13 local implementation](architecture/T13_IMPLEMENTATION.md) pending owner review.** VA miss admission now limits each authenticated account and the process. Authentication limiter state, invalid input paths, whole-search admission and replica coordination remain separate work. The original audit evidence below is historical.
+
 **Evidence:** [backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java:24](../backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java#L24); [backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java:47](../backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java#L47); [backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java:70](../backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java#L70).
 
 **Current finding and rationale:** H2-B removed raw XFF trust and established container-normalized identity. The limiter still keys endpoint+IP+email without aggregate account/IP caps or eviction; invalid DTO paths precede it, restart/replicas reset state and Retry-After is absent. Memory/cost abuse is not closed by safe forwarding.
@@ -469,6 +471,8 @@ Development blocker: **No**. Production blocker: **Yes**. Implementation order: 
 **High · Open · External integration/abuse · Confirmed gap**  
 Development blocker: **Yes**. Production blocker: **Yes**. Implementation order: **P0**.
 
+**2026-12-31 · [T13 local implementation](architecture/T13_IMPLEMENTATION.md) pending owner review.** The branch implements VA attempt limits, Nominatim pacing, bounded coalescing and caches, and independent cooldowns. Deployed profiles already check for a configured key. T14 must still establish authorization, actual allocation, attribution, owned identification and readiness before live acceptance. The original audit evidence below is historical.
+
 **Evidence:** [backend/src/main/java/com/veteransconnect/client/GeocodingService.java:115](../backend/src/main/java/com/veteransconnect/client/GeocodingService.java#L115); [backend/src/main/java/com/veteransconnect/client/GeocodingService.java:84](../backend/src/main/java/com/veteransconnect/client/GeocodingService.java#L84); [frontend/components/layout/Footer.tsx:37](../frontend/components/layout/Footer.tsx#L37); [backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java:136](../backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java#L136).
 
 **Current finding and rationale:** No aggregate Nominatim throttle/single-flight/TTL is present; concurrent misses can violate the current [application-wide usage policy](https://operations.osmfoundation.org/policies/nominatim/). Footer omits geocoding attribution, and configured contact ownership is unverified. Provider key validation is late. This blocks normal live-provider Dev acceptance; isolated approved stub-only tests can precede it without calling public services.
@@ -498,6 +502,8 @@ Development blocker: **No**. Production blocker: **Yes**. Implementation order: 
 
 **Medium · Open · Backend performance/reliability · Confirmed broad scope; impact unmeasured**  
 Development blocker: **No**. Production blocker: **No**. Implementation order: **P3**.
+
+**2026-12-31 · [T13 local implementation](architecture/T13_IMPLEMENTATION.md) pending owner review.** Provider concurrency, duplicate waits and individual HTTP exchanges are bounded. The read-only transaction still spans sequential calls. End-to-end latency, pool occupancy and the overall search deadline remain open for T21/T50. The original audit evidence below is historical.
 
 **Evidence:** [backend/src/main/java/com/veteransconnect/service/ResourceSearchServiceImpl.java:38](../backend/src/main/java/com/veteransconnect/service/ResourceSearchServiceImpl.java#L38); [backend/src/main/java/com/veteransconnect/service/ResourceSearchServiceImpl.java:60](../backend/src/main/java/com/veteransconnect/service/ResourceSearchServiceImpl.java#L60); [backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java:62](../backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java#L62).
 

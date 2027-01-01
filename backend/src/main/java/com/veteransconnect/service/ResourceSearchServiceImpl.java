@@ -61,7 +61,7 @@ public class ResourceSearchServiceImpl implements ResourceSearchService {
                     coords.latitude(),
                     coords.longitude(),
                     facilityType,
-                    radius
+                    radius, userEmail
             );
             vaFacilities.addAll(results);
             log.debug("VA API returned {} facilities", results.size());

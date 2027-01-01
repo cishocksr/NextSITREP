@@ -207,7 +207,7 @@
                       Mockito is loaded as a startup agent so Java 25 does not need to
                       dynamically self-attach the inline mock maker during test startup.
                     -->
-					<argLine>@{argLine} -javaagent:${settings.localRepository}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar -Dnet.bytebuddy.experimental=true</argLine>
+					<argLine>@{argLine} -Djdk.httpclient.redirects.retrylimit=1 -javaagent:${settings.localRepository}/org/mockito/mockito-core/${mockito.version}/mockito-core-${mockito.version}.jar -Dnet.bytebuddy.experimental=true</argLine>
 				</configuration>
 			</plugin>
 			<plugin>
