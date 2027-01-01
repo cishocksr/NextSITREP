@@ -45,7 +45,7 @@ class SensitiveLoggingTest {
     @BeforeEach
     void captureApplicationLogs() {
         events.start();
-        for (Class<?> type : List.of(GeocodingService.class, VaFacilitiesClient.class,
+        for (Class<?> type : List.of(GeocodingService.class, VaFacilitiesClient.class, ProviderGate.class,
                 ResourceSearchServiceImpl.class, SavedResourceServiceImpl.class)) {
             Logger logger = (Logger) LoggerFactory.getLogger(type);
             levels.put(logger, logger.getLevel());
@@ -69,7 +69,9 @@ class SensitiveLoggingTest {
         assertThat(events.list).allSatisfy(event -> {
             assertThat(event.getThrowableProxy()).isNull();
             Object[] args = event.getArgumentArray();
-            if (args != null) {
+            if (event.getLoggerName().equals(ProviderGate.class.getName())) {
+                assertThat(args).singleElement().isIn(ProviderGate.Provider.NOMINATIM, ProviderGate.Provider.VA);
+            } else if (args != null) {
                 assertThat(args).singleElement().isIn(0, 403, 503);
             }
         });
@@ -86,8 +88,9 @@ class SensitiveLoggingTest {
 
         assertThat(search.search("12345", ResourceCategory.HEALTHCARE, "keyword-marker", 25, EMAIL)).isEmpty();
         geo.getCoordinatesForZipCode("12345");
-        assertDiagnostics("Resource search started", "Geocoding lookup succeeded",
-                "VA API returned 0 facilities", "Geocoding cache hit");
+        assertDiagnostics("Resource search started", "NOMINATIM outbound attempt",
+                "Geocoding lookup succeeded", "VA outbound attempt",
+                "VA API returned 0 facilities", "NOMINATIM cache hit");
     }
 
     @Test
@@ -118,12 +121,17 @@ class SensitiveLoggingTest {
         server.expect(anything()).andRespond(withStatus(HttpStatus.BAD_GATEWAY).body(BODY));
         server.expect(anything()).andRespond(withSuccess(
                 "[{\"lat\":\"invalid-marker\",\"lon\":\"-73.5678\"}]", MediaType.APPLICATION_JSON));
-        var geo = new GeocodingService(builder.build(), "synthetic-agent", false);
+        var time = new java.util.concurrent.atomic.AtomicLong();
+        var geo = new GeocodingService(builder.build(), "synthetic-agent",
+                new ProviderGate<>(ProviderGate.Provider.NOMINATIM, 0, 1000, 1, 0, 0, 2000,
+                        () -> java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(time.get()), java.time.Clock.systemUTC()));
         for (String zip : List.of("12345", "54321")) {
+            time.addAndGet(1000);
             assertThatThrownBy(() -> geo.getCoordinatesForZipCode(zip))
                     .isInstanceOf(GeocodingService.GeocodingServiceUnavailableException.class);
         }
-        assertDiagnostics("Geocoding request failed", "Geocoding API returned invalid coordinates");
+        assertDiagnostics("NOMINATIM outbound attempt", "Geocoding request failed", "NOMINATIM lookup failed",
+                "NOMINATIM outbound attempt", "Geocoding API returned invalid coordinates", "NOMINATIM lookup failed");
     }
 
     @Test
@@ -138,7 +146,8 @@ class SensitiveLoggingTest {
             assertThatThrownBy(() -> client.searchFacilities(40.1234, -73.5678, "health", 25))
                     .isInstanceOf(VaFacilitiesClient.VaFacilitiesServiceUnavailableException.class);
         }
-        assertDiagnostics("VA Facilities authentication rejected (HTTP 403)",
-                "VA Facilities request failed (HTTP 503)", "VA Facilities request failed");
+        assertDiagnostics("VA outbound attempt", "VA Facilities authentication rejected (HTTP 403)", "VA lookup failed",
+                "VA outbound attempt", "VA Facilities request failed (HTTP 503)", "VA lookup failed",
+                "VA outbound attempt", "VA Facilities request failed", "VA lookup failed");
     }
 }

@@ -3,15 +3,12 @@ package com.veteransconnect.client;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
-import java.time.Duration;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -26,8 +23,7 @@ public class GeocodingService {
 
     private final RestClient restClient;
     private final String userAgent;
-    private final boolean cacheEnabled;
-    private final Map<String, Coordinates> coordinatesCache = new ConcurrentHashMap<>();
+    private final ProviderGate<String, Coordinates> gate;
 
     @Autowired
     public GeocodingService(
@@ -39,7 +35,7 @@ public class GeocodingService {
             @Value("${geocoding.nominatim.cache-enabled:true}") boolean cacheEnabled) {
         this(
                 restClientBuilder
-                        .requestFactory(requestFactory(connectTimeoutMs, readTimeoutMs))
+                        .requestFactory(ProviderTransport.create(connectTimeoutMs, readTimeoutMs))
                         .baseUrl(baseUrl)
                         .build(),
                 userAgent,
@@ -48,16 +44,16 @@ public class GeocodingService {
     }
 
     GeocodingService(RestClient restClient, String userAgent, boolean cacheEnabled) {
-        this.restClient = restClient;
-        this.userAgent = userAgent;
-        this.cacheEnabled = cacheEnabled;
+        this(restClient, userAgent, ProviderGate.geo(cacheEnabled));
     }
 
-    private static SimpleClientHttpRequestFactory requestFactory(int connectTimeoutMs, int readTimeoutMs) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
-        factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
-        return factory;
+    GeocodingService(RestClient restClient, String userAgent, ProviderGate<String, Coordinates> gate) {
+        if (userAgent == null || userAgent.isBlank() || userAgent.contains("\r") || userAgent.contains("\n")) {
+            throw new IllegalArgumentException("Application identification is required");
+        }
+        this.restClient = restClient;
+        this.userAgent = userAgent;
+        this.gate = gate;
     }
 
     public static String normalizeZipCode(String zipCode) {
@@ -82,16 +78,12 @@ public class GeocodingService {
     public Coordinates getCoordinatesForZipCode(String zipCode) {
         String normalizedZipCode = normalizeZipCode(zipCode);
 
-        if (cacheEnabled) {
-            Coordinates cached = coordinatesCache.get(normalizedZipCode);
-            if (cached != null) {
-                log.debug("Geocoding cache hit");
-                return cached;
-            }
-        }
+        return gate.get(normalizedZipCode, "shared", () -> fetch(normalizedZipCode));
+    }
 
+    private Coordinates fetch(String normalizedZipCode) {
         try {
-            List<NominatimResult> results = restClient.get()
+            List<NominatimResult> results = gate.protect(restClient.get()
                     .uri(uriBuilder -> uriBuilder
                             .path("/search")
                             .queryParam("postalcode", normalizedZipCode)
@@ -100,37 +92,36 @@ public class GeocodingService {
                             .queryParam("limit", "1")
                             .build())
                     .header("User-Agent", userAgent)
-                    .retrieve()
+                    .retrieve())
                     .body(new org.springframework.core.ParameterizedTypeReference<>() {});
 
-            if (results == null || results.isEmpty()) {
-                throw new GeocodingException("Could not find coordinates for zip code: " + normalizedZipCode);
-            }
-
-            NominatimResult result = results.get(0);
-            Coordinates coordinates = parseCoordinates(result, normalizedZipCode);
-
-            if (cacheEnabled) {
-                coordinatesCache.put(normalizedZipCode, coordinates);
-            }
+            if (results == null) throw new ProviderGate.Unavailable();
+            if (results.isEmpty()) throw new GeocodingException("No coordinates found for this ZIP code.");
+            Coordinates coordinates = parseCoordinates(results.getFirst());
 
             log.debug("Geocoding lookup succeeded");
             return coordinates;
 
         } catch (RestClientException e) {
+            if (e instanceof RestClientResponseException response && response.getResponseHeaders() != null) {
+                gate.observe(response.getStatusCode(), response.getResponseHeaders());
+            }
             log.error("Geocoding request failed");
             throw new GeocodingServiceUnavailableException(
                     "Geocoding service unavailable; please try again later");
         }
     }
 
-    private Coordinates parseCoordinates(NominatimResult result, String zipCode) {
+    private Coordinates parseCoordinates(NominatimResult result) {
         if (result == null || result.lat() == null || result.lon() == null) {
-            throw new GeocodingException("Could not find coordinates for zip code: " + zipCode);
+            throw new ProviderGate.Unavailable();
         }
 
         try {
-            return new Coordinates(Double.parseDouble(result.lat()), Double.parseDouble(result.lon()));
+            double lat = Double.parseDouble(result.lat());
+            double lon = Double.parseDouble(result.lon());
+            if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) throw new NumberFormatException();
+            return new Coordinates(lat, lon);
         } catch (NumberFormatException e) {
             log.warn("Geocoding API returned invalid coordinates");
             throw new GeocodingServiceUnavailableException(

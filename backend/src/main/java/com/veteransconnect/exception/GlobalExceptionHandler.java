@@ -171,6 +171,7 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({
+            com.veteransconnect.client.ProviderGate.Unavailable.class,
             com.veteransconnect.client.VaFacilitiesClient.VaFacilitiesConfigurationException.class,
             com.veteransconnect.client.VaFacilitiesClient.VaFacilitiesServiceUnavailableException.class
     })

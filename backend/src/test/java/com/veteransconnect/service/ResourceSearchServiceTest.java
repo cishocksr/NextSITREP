@@ -94,7 +94,7 @@ class ResourceSearchServiceTest {
         when(geocodingService.getCoordinatesForZipCode("10001")).thenReturn(testCoords);
         when(userRepository.findByEmail("veteran@example.com")).thenReturn(Optional.of(testUser));
         when(savedResourceRepository.findByUser(testUser)).thenReturn(List.of());
-        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt()))
+        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt(), eq("veteran@example.com")))
                 .thenReturn(List.of(healthFacility));
 
         // When
@@ -109,8 +109,8 @@ class ResourceSearchServiceTest {
         assertThat(results.get(0).name()).isEqualTo("VA New York Healthcare");
 
         // Verify only "health" type was queried — not benefits or vet_center
-        verify(vaFacilitiesClient, times(1)).searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt());
-        verify(vaFacilitiesClient, never()).searchFacilities(anyDouble(), anyDouble(), eq("benefits"), anyInt());
+        verify(vaFacilitiesClient, times(1)).searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt(), eq("veteran@example.com"));
+        verify(vaFacilitiesClient, never()).searchFacilities(anyDouble(), anyDouble(), eq("benefits"), anyInt(), eq("veteran@example.com"));
     }
 
     @Test
@@ -120,16 +120,16 @@ class ResourceSearchServiceTest {
         when(geocodingService.getCoordinatesForZipCode("10001")).thenReturn(testCoords);
         when(userRepository.findByEmail("veteran@example.com")).thenReturn(Optional.of(testUser));
         when(savedResourceRepository.findByUser(testUser)).thenReturn(List.of());
-        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), anyString(), anyInt()))
+        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), anyString(), anyInt(), eq("veteran@example.com")))
                 .thenReturn(List.of());
 
         // When
         resourceSearchService.search("10001", null, null, null, "veteran@example.com");
 
         // Then — all three types should be queried
-        verify(vaFacilitiesClient).searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt());
-        verify(vaFacilitiesClient).searchFacilities(anyDouble(), anyDouble(), eq("benefits"), anyInt());
-        verify(vaFacilitiesClient).searchFacilities(anyDouble(), anyDouble(), eq("vet_center"), anyInt());
+        verify(vaFacilitiesClient).searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt(), eq("veteran@example.com"));
+        verify(vaFacilitiesClient).searchFacilities(anyDouble(), anyDouble(), eq("benefits"), anyInt(), eq("veteran@example.com"));
+        verify(vaFacilitiesClient).searchFacilities(anyDouble(), anyDouble(), eq("vet_center"), anyInt(), eq("veteran@example.com"));
     }
 
     @Test
@@ -148,7 +148,7 @@ class ResourceSearchServiceTest {
         when(geocodingService.getCoordinatesForZipCode("10001")).thenReturn(testCoords);
         when(userRepository.findByEmail("veteran@example.com")).thenReturn(Optional.of(testUser));
         when(savedResourceRepository.findByUser(testUser)).thenReturn(List.of(alreadySaved));
-        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt()))
+        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt(), eq("veteran@example.com")))
                 .thenReturn(List.of(healthFacility));
 
         // When
@@ -167,7 +167,7 @@ class ResourceSearchServiceTest {
         when(geocodingService.getCoordinatesForZipCode("10001")).thenReturn(testCoords);
         when(userRepository.findByEmail("veteran@example.com")).thenReturn(Optional.of(testUser));
         when(savedResourceRepository.findByUser(testUser)).thenReturn(List.of());
-        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt()))
+        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt(), eq("veteran@example.com")))
                 .thenReturn(List.of(healthFacility));
 
         // When — keyword "medical" matches the classification "VA Medical Center (VAMC)"
@@ -185,7 +185,7 @@ class ResourceSearchServiceTest {
         when(geocodingService.getCoordinatesForZipCode("10001")).thenReturn(testCoords);
         when(userRepository.findByEmail("veteran@example.com")).thenReturn(Optional.of(testUser));
         when(savedResourceRepository.findByUser(testUser)).thenReturn(List.of());
-        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt()))
+        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt(), eq("veteran@example.com")))
                 .thenReturn(List.of(healthFacility));
 
         // keyword "dental" doesn't match "VA New York Healthcare" or "VA Medical Center (VAMC)"
@@ -241,7 +241,7 @@ class ResourceSearchServiceTest {
         when(geocodingService.getCoordinatesForZipCode("10001")).thenReturn(testCoords);
         when(userRepository.findByEmail("veteran@example.com")).thenReturn(Optional.of(testUser));
         when(savedResourceRepository.findByUser(testUser)).thenReturn(List.of());
-        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt()))
+        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt(), eq("veteran@example.com")))
                 .thenReturn(List.of(healthFacility));
 
         List<ResourceSearchResult> results = resourceSearchService.search(
@@ -268,7 +268,7 @@ class ResourceSearchServiceTest {
         when(userRepository.findByEmail("veteran@example.com")).thenReturn(Optional.of(testUser));
         when(savedResourceRepository.findByUser(testUser)).thenReturn(List.of());
         // Return far facility first, then near facility — service should sort them
-        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt()))
+        when(vaFacilitiesClient.searchFacilities(anyDouble(), anyDouble(), eq("health"), anyInt(), eq("veteran@example.com")))
                 .thenReturn(List.of(farFacility, healthFacility)); // far (15.0) before near (2.5)
 
         // When

@@ -7,13 +7,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
-import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +31,8 @@ public class VaFacilitiesClient {
 
     private final RestClient restClient;
     private final String apiKey;
+    private record Query(double latitude, double longitude, String type, int radius, int perPage) {}
+    private final ProviderGate<Query, List<VaFacility>> gate;
 
     @Autowired
     public VaFacilitiesClient(
@@ -40,66 +40,78 @@ public class VaFacilitiesClient {
             @Value("${va.api.base-url}") String baseUrl,
             @Value("${va.api.key:}") String apiKey,
             @Value("${va.api.connect-timeout-ms:2000}") int connectTimeoutMs,
-            @Value("${va.api.read-timeout-ms:5000}") int readTimeoutMs) {
+            @Value("${va.api.read-timeout-ms:5000}") int readTimeoutMs,
+            @Value("${va.api.requests-per-minute:45}") int budget,
+            @Value("${va.api.account-requests-per-minute:9}") int accountBudget,
+            @Value("${va.api.max-concurrent:4}") int concurrency) {
         this(
                 restClientBuilder
-                        .requestFactory(requestFactory(connectTimeoutMs, readTimeoutMs))
+                        .requestFactory(ProviderTransport.create(connectTimeoutMs, readTimeoutMs))
                         .baseUrl(baseUrl)
                         .defaultHeader("Accept", "application/json")
                         .build(),
-                apiKey
+                apiKey, ProviderGate.va(budget, accountBudget, concurrency)
         );
     }
 
     VaFacilitiesClient(RestClient restClient, String apiKey) {
+        this(restClient, apiKey, ProviderGate.va(45, 9, 4));
+    }
+
+    private VaFacilitiesClient(RestClient restClient, String apiKey, ProviderGate<Query, List<VaFacility>> gate) {
+        this.gate = gate;
         this.restClient = restClient;
         this.apiKey = apiKey;
     }
 
-    private static SimpleClientHttpRequestFactory requestFactory(int connectTimeoutMs, int readTimeoutMs) {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
-        factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
-        return factory;
+    List<VaFacility> searchFacilities(double lat, double lon, String type, int radius) {
+        return searchFacilities(lat, lon, type, radius, "internal");
     }
 
     public List<VaFacility> searchFacilities(
             double latitude,
             double longitude,
             String facilityType,
-            int radiusMiles) {
+            int radiusMiles,
+            String account) {
 
         if (!SUPPORTED_FACILITY_TYPES.contains(facilityType)) {
             throw new IllegalArgumentException("Unsupported VA facility type: " + facilityType);
         }
 
         validateApiKey();
+        Query query = new Query(latitude == 0 ? 0 : latitude, longitude == 0 ? 0 : longitude,
+                facilityType, radiusMiles, PER_PAGE);
+        return gate.get(query, account.strip().toLowerCase(java.util.Locale.ROOT), () -> fetch(query));
+    }
+
+    private List<VaFacility> fetch(Query query) {
 
         try {
-            VaApiResponse response = restClient.get()
+            VaApiResponse response = gate.protect(restClient.get()
                     .uri(uriBuilder -> {
                         var builder = uriBuilder
                                 .path("/services/va_facilities/v1/facilities")
-                                .queryParam("lat", latitude)
-                                .queryParam("long", longitude)
-                                .queryParam("radius", radiusMiles)
-                                .queryParam("type", facilityType)
-                                .queryParam("per_page", PER_PAGE);
+                                .queryParam("lat", query.latitude())
+                                .queryParam("long", query.longitude())
+                                .queryParam("radius", query.radius())
+                                .queryParam("type", query.type())
+                                .queryParam("per_page", query.perPage());
                         return builder.build();
                     })
                     .header("apikey", apiKey)
-                    .retrieve()
+                    .retrieve())
                     .body(VaApiResponse.class);
 
             if (response == null || response.data() == null) {
                 log.warn("VA API returned null/empty response");
-                return Collections.emptyList();
+                throw new VaFacilitiesServiceUnavailableException("VA Facilities unavailable. Please try again later.");
             }
 
             Map<String, Double> distanceMap = Collections.emptyMap();
             if (response.meta() != null && response.meta().distances() != null) {
                 distanceMap = response.meta().distances().stream()
-                        .filter(d -> d.id() != null)
+                        .filter(d -> d != null && d.id() != null)
                         .collect(Collectors.toMap(
                                 VaDistance::id,
                                 d -> d.distance() != null ? d.distance() : 0.0,
@@ -108,12 +120,15 @@ public class VaFacilitiesClient {
             }
 
             final Map<String, Double> finalDistanceMap = distanceMap;
-            return response.data().stream()
-                    .filter(f -> f != null && f.id() != null)
+            var facilities = response.data().stream()
+                    .filter(f -> f != null && f.id() != null && !f.id().isBlank())
                     .map(f -> f.withDistance(finalDistanceMap.getOrDefault(f.id(), 0.0)))
-                    .collect(Collectors.toList());
+                    .toList();
+            if (!response.data().isEmpty() && facilities.isEmpty()) throw new ProviderGate.Unavailable();
+            return facilities;
 
         } catch (RestClientResponseException e) {
+            if (e.getResponseHeaders() != null) gate.observe(e.getStatusCode(), e.getResponseHeaders());
             if (e.getStatusCode() == HttpStatus.UNAUTHORIZED || e.getStatusCode() == HttpStatus.FORBIDDEN) {
                 log.error("VA Facilities authentication rejected (HTTP {})", e.getStatusCode().value());
                 throw new VaFacilitiesConfigurationException(
