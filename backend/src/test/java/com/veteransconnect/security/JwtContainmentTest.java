@@ -39,7 +39,8 @@ class JwtContainmentTest {
     }
 
     private static JwtBuilder session() {
-        return Jwts.builder().subject(SUBJECT).issuedAt(new Date())
+        return Jwts.builder().issuer("nextsitrep:test").audience().add("nextsitrep:test:api").and()
+                .claim("sv", 0L).subject(SUBJECT).issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + 60_000));
     }
 
@@ -114,7 +115,7 @@ class JwtContainmentTest {
 
     @ParameterizedTest
     @ValueSource(ints = {32, 47, 48, 63, 64, 80})
-    void previouslyIssuedTokensAuthenticateWithTheOriginalKeySelection(int bytes) throws Exception {
+    void scopedTokensAuthenticateWithTheOriginalKeySelection(int bytes) throws Exception {
         byte[] secret = new byte[bytes];
         new SecureRandom().nextBytes(secret);
         SecretKey originalKey = Keys.hmacShaKeyFor(secret);

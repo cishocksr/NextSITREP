@@ -240,6 +240,24 @@ history or configuration requires a separate recovery decision. For
 incompatible changes, quantify lost writes, obtain explicit authorization
 and follow T19 on a new isolated target. There is no restore action here.
 
+### Mandatory rollback session gate
+
+Keep all ingress closed and old processes drained. Stage a fresh independent
+runtime signing key before starting the rollback target. Never replay an archived
+jwt.secret, even for a compatible image rollback. If rotation conflicts with the
+approved configuration or journal, stop and obtain a separately reviewed recovery
+plan. Never bypass the compatibility checks. Reject a release that cannot enforce
+the current account disablement, version, issuer and audience requirements.
+
+For any database restoration, follow the [T19 session isolation and cutover gate](T19_IMPLEMENTATION.md#mandatory-session-isolation-and-cutover-gate)
+including the same-version revoked-token rehearsal and reconciliation of security
+changes. For every rollback, require rejection of unexpired pre-rollback JWTs
+through cookie and bearer paths, then verify a fresh session and ownership.
+Record only pass/fail and an opaque rotation reference. No key or token belongs
+in a command argument, log or release journal. Health and smoke checks alone
+do not authorize traffic. Keep traffic closed until the owner signs off on these
+results and the T13/R14 restart holds have elapsed.
+
 ### First-time bootstrap
 
 A blank host has no previous release or recovery point. Do not use this

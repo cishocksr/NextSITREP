@@ -145,7 +145,7 @@ test(
       lastName: "Taylor",
       branchOfService: "COAST_GUARD",
       zipCode: "12345",
-      expiresIn: 3600,
+      expiresIn: 3_600_000,
     };
     const calls = [];
     let pendingWrite;
@@ -188,6 +188,14 @@ test(
         request.headers["x-xsrf-token"] !== "synthetic"
       ) {
         json({ message: "Missing synthetic CSRF" }, 403);
+        return;
+      }
+      if (
+        request.url === "/api/v1/auth/verify-email" &&
+        request.method === "POST"
+      ) {
+        assert.equal(JSON.parse(body).token === "a".repeat(43), true);
+        json({ email: auth.email });
         return;
       }
       if (request.url === "/api/v1/auth/login" && request.method === "POST") {
@@ -399,7 +407,7 @@ test(
           return await until(() => evaluate(expression), label);
         } catch (error) {
           const snapshot = await evaluate(
-            'JSON.stringify({url: location.href, text: document.body.innerText.slice(0, 1500), fields: Array.from(document.querySelectorAll("input")).map(input => ({type: input.type, length: input.value.length, valid: input.checkValidity()})), focused: document.activeElement.tagName})',
+            'JSON.stringify({url: location.pathname, text: document.body.innerText.slice(0, 1500), fields: Array.from(document.querySelectorAll("input")).map(input => ({type: input.type, length: input.value.length, valid: input.checkValidity()})), focused: document.activeElement.tagName})',
           );
           throw new Error(
             `${label}: ${error.message}; ${snapshot}; calls: ${JSON.stringify(calls.slice(-8))}`,
@@ -417,11 +425,11 @@ test(
         });
         await until(
           () => loadedDocuments.has(navigation.loaderId),
-          `document load: ${path}`,
+          `document load: ${path.split("#")[0]}`,
         );
         await waitDom(
           'document.readyState === "complete" && !!document.querySelector("main")',
-          path,
+          path.split("#")[0],
         );
       };
       const key = async (key, modifiers = 0) => {
@@ -895,6 +903,25 @@ test(
       await waitDom('location.pathname === "/login"', "guest transition");
       await navigate("/register");
       await waitDom(
+        '!!document.querySelector("main input[type=email]")',
+        "registration email",
+      );
+      assert.equal(
+        await evaluate('!!document.querySelector("input[type=password]")'),
+        false,
+      );
+      for (const width of [320, 768, 1280]) await reflow(width);
+      await navigate("/verify-email#".concat("a".repeat(43)));
+      await waitDom(
+        '!location.hash && !!document.querySelector("main form button")',
+        "fragment removed",
+      );
+      assert.equal(
+        calls.some((call) => call.url.includes("verify-email")),
+        false,
+      );
+      await activate("main form button");
+      await waitDom(
         '!!document.querySelector("input[name=confirmPassword]")',
         "registration",
       );
@@ -902,6 +929,8 @@ test(
       for (const path of [
         "/",
         "/login",
+        "/forgot-password",
+        "/reset-password",
         "/privacy",
         "/terms",
         "/disclaimer",

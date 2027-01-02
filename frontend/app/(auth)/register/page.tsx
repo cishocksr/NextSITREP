@@ -1,4 +1,4 @@
-import { RegisterForm } from "@/components/auth/RegisterForm";
+import { EmailRequest } from "@/components/auth/AccountAccess";
 import { pageMetadata } from "@/lib/seo";
 
 export function generateMetadata() {
@@ -27,7 +27,7 @@ export default function RegisterPage() {
 
         {/* Card */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
-          <RegisterForm />
+          <EmailRequest reset={false} />
         </div>
       </div>
     </div>

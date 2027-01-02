@@ -21,14 +21,11 @@ public class CustomUserDetailsService implements UserDetailsService {
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
         User user = userRepository.findByEmail(EmailIdentity.canonical(email))
+                .filter(account -> !account.isDisabled())
                 .orElseThrow(() -> new UsernameNotFoundException(
                         "Invalid email or password"
                 ));
 
-        return org.springframework.security.core.userdetails.User.builder()
-                .username(user.getEmail())
-                .password(user.getPasswordHash())
-                .roles("VETERAN")
-                .build();
+        return new SessionPrincipal(user);
     }
 }

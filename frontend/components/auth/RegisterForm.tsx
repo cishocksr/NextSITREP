@@ -18,7 +18,13 @@ const branchOptions = (Object.keys(BRANCH_LABELS) as BranchOfService[]).map(
   }),
 );
 
-export function RegisterForm() {
+export function RegisterForm({
+  email,
+  token,
+}: {
+  email: string;
+  token: string;
+}) {
   const { register } = useAuth();
   const legalErrorId = useId();
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +38,7 @@ export function RegisterForm() {
   const [form, setForm] = useState({
     firstName: "",
     lastName: "",
-    email: "",
+    email,
     branchOfService: "" as BranchOfService | "",
     zipCode: "",
     password: "",
@@ -91,6 +97,7 @@ export function RegisterForm() {
     setIsLoading(true);
     try {
       await register({
+        token,
         firstName: form.firstName,
         lastName: form.lastName,
         email: form.email.trim(),
@@ -105,6 +112,16 @@ export function RegisterForm() {
           currentForm.querySelectorAll<HTMLElement>("[name]"),
         ).find((control) => err.fields[control.getAttribute("name") ?? ""]);
         first?.focus();
+      }
+      if (
+        err instanceof ApiError &&
+        err.status === 400 &&
+        Object.keys(err.fields).length === 0
+      ) {
+        setError(
+          "This link is invalid or expired. Request a new registration email.",
+        );
+        return;
       }
       setError(
         err instanceof Error
@@ -126,6 +143,11 @@ export function RegisterForm() {
         />
       )}
 
+      {error && (
+        <Link href="/register" className="underline">
+          Request another link
+        </Link>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Input
           label="First name"
@@ -156,11 +178,11 @@ export function RegisterForm() {
         name="email"
         error={fields.email}
         maxLength={255}
-        type="email"
+        type="text"
         autoComplete="email"
         required
         value={form.email}
-        onChange={(e) => update("email", e.target.value)}
+        readOnly
         placeholder="you@example.com"
       />
 

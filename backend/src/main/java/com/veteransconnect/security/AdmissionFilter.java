@@ -22,7 +22,9 @@ import java.util.Locale;
 public final class AdmissionFilter extends OncePerRequestFilter {
     private static final RequestMatcher HEALTH = path("/actuator/health");
     private static final RequestMatcher SESSION = new OrRequestMatcher(path("/api/v1/auth/csrf"), path("/api/v1/auth/logout"));
-    private static final RequestMatcher AUTH = new OrRequestMatcher(path("/api/v1/auth/login"), path("/api/v1/auth/register"));
+    private static final RequestMatcher AUTH = new OrRequestMatcher(path("/api/v1/auth/login"), path("/api/v1/auth/register"),
+            path("/api/v1/auth/registration-email"), path("/api/v1/auth/forgot-password"),
+            path("/api/v1/auth/verify-email"), path("/api/v1/auth/reset-password"));
     private static final RequestMatcher SEARCH = path("/api/v1/resources/search");
 
     private static RequestMatcher path(String pattern) {

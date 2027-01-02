@@ -204,7 +204,7 @@ async function request<T>(
     );
   }
 
-  if (res.status === 204) {
+  if (res.status === 204 || res.status === 202) {
     return decode(undefined);
   }
 
@@ -222,9 +222,57 @@ async function request<T>(
 }
 
 export const authApi = {
+  requestLink(email: string, reset: boolean): Promise<void> {
+    return request(
+      reset
+        ? "/api/v1/auth/forgot-password"
+        : "/api/v1/auth/registration-email",
+      decodeEmpty,
+      {
+        method: "POST",
+        body: JSON.stringify({ email }),
+        skipUnauthorizedHandler: true,
+        referrerPolicy: "no-referrer",
+      },
+    );
+  },
+  verify(token: string): Promise<string> {
+    return request(
+      "/api/v1/auth/verify-email",
+      (value) => {
+        if (
+          value &&
+          typeof value === "object" &&
+          "email" in value &&
+          typeof value.email === "string" &&
+          value.email.length <= 255 &&
+          value.email.includes("@")
+        )
+          return value.email;
+        throw new Error("Unexpected verification response.");
+      },
+      {
+        method: "POST",
+        body: JSON.stringify({ token }),
+        skipUnauthorizedHandler: true,
+        referrerPolicy: "no-referrer",
+        cache: "no-store",
+      },
+    );
+  },
+  reset(token: string, password: string): Promise<void> {
+    return request("/api/v1/auth/reset-password", decodeEmpty, {
+      method: "POST",
+      body: JSON.stringify({ token, password }),
+      skipUnauthorizedHandler: true,
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+    });
+  },
   register(data: UserRegistrationRequest): Promise<AuthResponse> {
     return transition(() =>
       request("/api/v1/auth/register", decodeAuth, {
+        referrerPolicy: "no-referrer",
         method: "POST",
         body: JSON.stringify(data),
         skipUnauthorizedHandler: true,

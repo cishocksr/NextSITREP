@@ -31,9 +31,15 @@ public record UserRegistrationRequest(
     @NotBlank(message = "Password is required")
     @Size(min = 8, message = "Password must be at least 8 characters")
     @BcryptPassword
-    String password
+    String password,
+    @Size(max = 43) String token
 
 ) {
+    public UserRegistrationRequest(String email, String firstName, String lastName, BranchOfService branch,
+                                   String zip, String password) {
+        this(email, firstName, lastName, branch, zip, password, null);
+    }
+
     public UserRegistrationRequest {
         email = EmailIdentity.canonical(email);
     }

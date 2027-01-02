@@ -13,15 +13,20 @@ import java.util.UUID;
  */
 public interface UserService {
 
+    /** Internal snapshot from the insert transaction. Never expose the session version in the API. */
+    record Registration(UserResponse user, long sessionVersion) {
+        @Override public String toString() { return "Registration[redacted]"; }
+    }
+
     /**
      * Register a new user in the system.
      *
      * @param request the user registration data
-     * @return the created user as a response DTO
+     * @return the created profile and its original session version
      * @throws com.veteransconnect.exception.DuplicateEmailException if email already exists
      * @throws IllegalArgumentException if branch of service is invalid
      */
-    UserResponse registerUser(UserRegistrationRequest request);
+    Registration registerUser(UserRegistrationRequest request);
 
     /**
      * Find a user by their unique ID.

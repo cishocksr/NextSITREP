@@ -31,6 +31,16 @@ public class GlobalExceptionHandler {
             LocalDateTime timestamp
     ) {}
 
+    @ExceptionHandler(com.veteransconnect.security.AccountLinks.Invalid.class)
+    public ResponseEntity<?> invalidLink() {
+        return error(400, "Invalid or expired link");
+    }
+
+    @ExceptionHandler(com.veteransconnect.security.AccountLinks.Unavailable.class)
+    public ResponseEntity<?> unavailableMail() {
+        return error(503, "Email delivery is unavailable. Please try again later.");
+    }
+
     @ExceptionHandler(UserNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleUserNotFoundException(
             UserNotFoundException ex) {

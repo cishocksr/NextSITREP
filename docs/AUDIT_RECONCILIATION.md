@@ -69,7 +69,7 @@ Every detailed finding below includes current evidence, remedy, tests and separa
 | [R14](#r14) | High | Abuse prevention: Application admission and deployed abuse controls | Partially Fixed | No | Yes | P1 |
 | [R15](#r15) | High | Authentication UX/API client: Logout/auth-transition failures and 403 handling remain unsafe UX | Open | No | Yes | P1 |
 | [R16](#r16) | Medium | Client session state: Browser persistence, hydration and cross-tab expiry are fragile | Open | No | Yes | P1 |
-| [R17](#r17) | High | Backend authentication lifecycle: Session lifecycle, account recovery and environment claims are incomplete | Open | No | Yes | P1 |
+| [R17](#r17) | High | Backend authentication lifecycle: Session revocation, account proof and recovery readiness | Partially Fixed | No | Yes | P1 |
 | [R18](#r18) | High | Privacy/logging/entities: Sensitive logs and generated object strings remain | Open | No | Yes | P1 |
 | [R19](#r19) | High | Privacy/product/API: Privacy contact, retention and account data operations are absent | Open | No | Yes | P1 |
 | [R20](#r20) | Medium | Validation/frontend links: Input bounds, BCrypt compatibility and safe URLs | Partially Fixed | No | Yes | P1 |
@@ -306,6 +306,8 @@ Development blocker: **Yes**. Production blocker: **Yes**. Implementation order:
 **High · Partially Fixed · Abuse prevention · Confirmed gap**  
 Development blocker: **No**. Production blocker: **Yes**. Implementation order: **P1**.
 
+**2027-01-02 · [T26/T27 registration and recovery](architecture/T26_T27_IMPLEMENTATION.md).** Generic email requests precede asynchronous lookup. Registration completion requires recipient proof. Recovery and delivery have bounded admission. Production delivery, deployed enumeration testing, ingress, capacity and restart evidence remain open. Earlier findings follow.
+
 **2027-01-01 · [R14 local implementation](architecture/R14_IMPLEMENTATION.md) pending owner review.** Rolling client, account and aggregate limits now cover authentication, invalid submissions, whole searches, reads and mutations. Local 429s include retry guidance. Retain High and Partially Fixed pending actual ingress attribution, edge protections, capacity and restart evidence, and owner resolution of distinguishable registration outcomes. The earlier findings below describe the baseline.
 
 **2026-12-31 · [T13 local implementation](architecture/T13_IMPLEMENTATION.md) pending owner review.** VA miss admission now limits each authenticated account and the process. Authentication limiter state, invalid input paths, whole-search admission and replica coordination remain separate work. The original audit evidence below is historical.
@@ -350,14 +352,16 @@ Development blocker: **No**. Production blocker: **Yes**. Implementation order: 
 
 <a id="r17"></a>
 
-### R17 — Session lifecycle, account recovery and environment claims are incomplete
+### R17 — Session revocation, account proof and recovery readiness
 
-**High · Open · Backend authentication lifecycle · Confirmed gap**  
+**High · Partially Fixed · Backend authentication lifecycle · Confirmed gap**
 Development blocker: **No**. Production blocker: **Yes**. Implementation order: **P1**.
+
+**2027-01-02 · [T26/T27 implementation and evidence](architecture/T26_T27_IMPLEMENTATION.md) pending owner review.** Local checks cover remaining expiry, durable account-wide revocation, disablement, scoped JWTs, email proof and single-use recovery. Production remains blocked by the missing mail transport, beta proof policy, deployed rotation evidence and operational acceptance. Baseline evidence follows.
 
 **Evidence:** [backend/src/main/java/com/veteransconnect/controller/AuthController.java:125](../backend/src/main/java/com/veteransconnect/controller/AuthController.java#L125); [backend/src/main/java/com/veteransconnect/security/JwtService.java:46](../backend/src/main/java/com/veteransconnect/security/JwtService.java#L46); [backend/src/main/java/com/veteransconnect/model/User.java:22](../backend/src/main/java/com/veteransconnect/model/User.java#L22).
 
-**Current finding and rationale:** JWT logout does not revoke copied tokens; /me reports configured full lifetime, not actual remaining expiry. No account disable/version, recovery/change-password or email verification flow exists. Independent keys/profile guidance now improve environment separation, but issuer/audience claims remain absent. These are lifecycle/design gaps, not evidence of stolen tokens.
+**Historical finding and rationale:** JWT logout does not revoke copied tokens; /me reports configured full lifetime, not actual remaining expiry. No account disable/version, recovery/change-password or email verification flow exists. Independent keys/profile guidance now improve environment separation, but issuer/audience claims remain absent. These are lifecycle/design gaps, not evidence of stolen tokens.
 
 **Recommended remediation:** Agree a small-team public-launch session/recovery/containment policy. Return truthful absolute expiry; implement selected revocation/disable/recovery mechanisms and independent keys, with issuer/audience where the contract requires them. Do not invent a new auth provider or assert verified veteran status.
 

@@ -1,6 +1,11 @@
 package com.veteransconnect;
 
 import com.veteransconnect.config.DatabaseMigration;
+import com.veteransconnect.security.JwtService;
+import com.veteransconnect.security.SessionPrincipal;
+import com.veteransconnect.support.SavedResourceFixtures;
+import io.jsonwebtoken.Jwts;
+import java.util.Base64;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -43,7 +48,7 @@ class PostgreSqlMigrationIT {
         DatabaseMigration.migrate(PostgreSqlIT.url("t11"), password);
         DatabaseMigration.migrate(PostgreSqlIT.url("t11"), password);
         assertThat(jdbc.queryForList("select installed_by from flyway_schema_history order by installed_rank",
-                String.class)).containsExactly(ROLE, ROLE, ROLE);
+                String.class)).containsExactly(ROLE, ROLE, ROLE, ROLE);
     }
 
     @Test
@@ -60,10 +65,34 @@ class PostgreSqlMigrationIT {
         DatabaseMigration.migrate(PostgreSqlIT.url("t11_upgrade"), password);
         assertThat(jdbc.queryForObject("select branch_of_service from users where id=?", String.class, id))
                 .isEqualTo("MARINE_CORPS");
+        assertThat(jdbc.queryForObject("""
+                select not email_verified and not disabled and session_version=0 and password_hash='synthetic'
+                from users where id=?
+                """, Boolean.class, id)).isTrue();
         assertThat(jdbc.queryForObject("select email from users where id=?", String.class, id))
                 .isEqualTo("legacy@example.test");
         PostgreSqlIT.assertState("23514", () -> jdbc.update("update users set email='LEGACY@example.test' where id=?", id));
         PostgreSqlIT.assertState("23514", () -> jdbc.update("update users set branch_of_service='MARINES' where id=?", id));
+        verifyAccountTransitions(jdbc, id);
+    }
+
+    private static void verifyAccountTransitions(JdbcTemplate jdbc, UUID id) {
+        var jwt = new JwtService(Base64.getEncoder().encodeToString(Jwts.SIG.HS256.key().build().getEncoded()), 60000);
+        var account = SavedResourceFixtures.user("legacy@example.test");
+        String old = jwt.generateToken(new SessionPrincipal(account));
+        assertThat(jwt.isTokenValid(old, new SessionPrincipal(account))).isTrue();
+        String change = "select public.set_account_disabled(?, ?, ?)";
+        assertThat(jdbc.queryForObject(change, Long.class, id, 0L, true)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("select disabled and session_version=1 from users where id=?",
+                Boolean.class, id)).isTrue();
+        assertThat(jdbc.queryForObject(change, Long.class, id, 0L, false)).isNull();
+        assertThat(jdbc.queryForObject(change, Long.class, id, 1L, true)).isNull();
+        assertThat(jdbc.queryForObject(change, Long.class, id, 1L, false)).isEqualTo(2L);
+        account.setSessionVersion(jdbc.queryForObject(
+                "select session_version from users where id=? and not disabled", Long.class, id));
+        var enabled = new SessionPrincipal(account);
+        assertThat(jwt.isTokenValid(old, enabled)).isFalse();
+        assertThat(jwt.isTokenValid(jwt.generateToken(enabled), enabled)).isTrue();
     }
 
     @Test

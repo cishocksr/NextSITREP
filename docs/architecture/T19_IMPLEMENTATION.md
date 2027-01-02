@@ -71,6 +71,37 @@ separately. Never export cluster password hashes as a substitute.
 
 ## Verify and restore
 
+### Mandatory session isolation and cutover gate
+
+Keep the restore target isolated from public ingress, background writers and automatic
+service restarts throughout recovery. Before replacing a serving database, close all
+traffic paths and drain the old application. Only an isolated synthetic drill may
+leave an independent source serving. Do not point a live signer at restored data.
+
+A backup can contain the exact session version of an otherwise revoked, unexpired
+JWT. History checks and a healthy server cannot distinguish that snapshot. Before
+starting the restored application, provision a fresh independent JWT_SECRET through
+the protected runtime file. Never restore a prior signing key from a configuration
+bundle. Stop every old signer and verifier. Reconcile password changes, disables and
+other security decisions since the restore point before admitting users. Keep
+affected accounts disabled if their current state cannot be established.
+
+Before reopening traffic require the following evidence from the isolated rehearsal.
+
+1. With a synthetic account, issue a session, capture a recovery point at that version,
+   then revoke it and verify denial on the source. Retain the test credential only in
+   protected test memory. Keep a second previously valid session as a control.
+2. Confirm the restored row has the earlier version. While both test JWTs are still
+   unexpired, require HTTP 401 from a protected endpoint with each old cookie and
+   each bearer token separately. Require a fresh sign-in and successful authorized
+   read under the new key. An expired probe, missing cookie or proxy rejection is
+   inconclusive. Repeat the rehearsal if the evidence is missing.
+3. Record only the result, opaque key-version reference, time and operator approval.
+   Never print keys, JWTs, headers or account details. Keep traffic closed on any
+   mismatch. Observe the [T26/T27](T26_T27_IMPLEMENTATION.md) and R14 restart holds.
+
+### Restore steps
+
 On the isolated recovery host, retrieve a trusted copy and manifest.
 Supply the matching 0600 private key via a protected temporary mount.
 Keep decryption access off the backup producer. Never accept a digest
@@ -120,7 +151,7 @@ python3 scripts/database/recovery.py restore \
    matching runtime-only release, verify health, sign in with synthetic
    fixtures and verify each account sees its own saved resources and notes.
    Record elapsed time, restore point, lost-write window and operator sign-off.
-   Keep external traffic disabled until explicit approval.
+   Keep external traffic disabled until the session cutover gate above passes and the owner explicitly approves.
 
 ## Failures and storage protection
 
