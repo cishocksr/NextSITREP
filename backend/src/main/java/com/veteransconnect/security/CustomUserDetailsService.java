@@ -2,6 +2,7 @@ package com.veteransconnect.security;
 
 import com.veteransconnect.model.User;
 import com.veteransconnect.repository.UserRepository;
+import com.veteransconnect.validation.EmailIdentity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -19,7 +20,7 @@ public class CustomUserDetailsService implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
-        User user = userRepository.findByEmail(email)
+        User user = userRepository.findByEmail(EmailIdentity.canonical(email))
                 .orElseThrow(() -> new UsernameNotFoundException(
                         "Invalid email or password"
                 ));

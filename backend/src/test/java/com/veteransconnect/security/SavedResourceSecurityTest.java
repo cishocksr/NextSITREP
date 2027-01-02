@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SavedResourceSecurityTest {
     static final String BASE = "/api/v1/resources/saved";
     static final String BODY = """
-            {"externalId":"posted-fixture","sourceApi":"synthetic","name":"Synthetic Resource",
+            {"externalId":"posted-fixture","sourceApi":"VA_FACILITIES","name":"Synthetic Resource",
              "category":"HEALTHCARE","notes":"Original notes"}
             """;
     @Autowired MockMvc mvc;
@@ -138,7 +138,7 @@ class SavedResourceSecurityTest {
         var body = field.equals("category") ? BODY.replace("\"HEALTHCARE\"", "null")
                 : BODY.replace(switch (field) {
                     case "externalId" -> "posted-fixture";
-                    case "sourceApi" -> "synthetic";
+                    case "sourceApi" -> "VA_FACILITIES";
                     default -> "Synthetic Resource";
                 }, "");
         mvc.perform(mutation(post(BASE), aliceToken).contentType("application/json").content(body))

@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { normalizeSearch, readSearchQuery, searchQuery } from "./search";
 
 describe("resource search contract", () => {
+  it("accepts 100 keyword characters and rejects oversized or control input", () => {
+    expect(
+      normalizeSearch({ zipCode: "12345", keyword: "é".repeat(100) }).keyword,
+    ).toHaveLength(100);
+    for (const keyword of ["a".repeat(101), "line\nbreak"]) {
+      expect(() => normalizeSearch({ zipCode: "12345", keyword })).toThrow(
+        "keyword",
+      );
+    }
+  });
   it.each(["", "0", "-1", "Infinity", "NaN", "1.5", "101", "1e2"])(
     "rejects invalid URL radius %j",
     (radius) => {

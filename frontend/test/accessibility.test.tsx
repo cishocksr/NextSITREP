@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LoginForm } from "@/components/auth/LoginForm";
 import { RegisterForm } from "@/components/auth/RegisterForm";
 import { Navbar } from "@/components/layout/Navbar";
 import { NotesModal } from "@/components/resources/NotesModal";
@@ -12,6 +13,7 @@ import { Input } from "@/components/ui/Input";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { Select } from "@/components/ui/Select";
 import { useAuth } from "@/context/AuthContext";
+import { ApiError } from "@/lib/api";
 import { savedResource } from "@/test/resource-fixtures";
 
 vi.mock("@/context/AuthContext", () => ({ useAuth: vi.fn() }));
@@ -216,6 +218,42 @@ describe("accessible workflows", () => {
     });
     expect(close).not.toHaveBeenCalled();
   });
+  it("associates server fields and keeps the entered credentials", async () => {
+    vi.mocked(useAuth().login).mockRejectedValueOnce(
+      new ApiError("Check entries", 400, { email: "Review email." }),
+    );
+    render(<LoginForm />);
+    const email = screen.getByLabelText("Email address");
+    const password = screen.getByLabelText("Password");
+    fireEvent.change(email, { target: { value: "pat@example.test" } });
+    fireEvent.change(password, { target: { value: "  secret  " } });
+    await userEvent.click(screen.getByRole("button", { name: "Sign In" }));
+    await screen.findByText("Review email.");
+    expect(email).toHaveAccessibleDescription("Review email.");
+    expect(email).toHaveValue("pat@example.test");
+    expect(password).toHaveValue("  secret  ");
+    expect(useAuth().login).toHaveBeenCalledWith({
+      email: "pat@example.test",
+      password: "  secret  ",
+    });
+  });
+
+  it("rejects a 73-byte password without trimming or sending it", async () => {
+    render(<LoginForm />);
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "pat@example.test" },
+    });
+    const password = screen.getByLabelText("Password");
+    const value = `${"é".repeat(36)} `;
+    fireEvent.change(password, { target: { value } });
+    await userEvent.click(screen.getByRole("button", { name: "Sign In" }));
+    expect(password).toHaveAccessibleDescription(
+      "Password cannot exceed 72 UTF-8 bytes.",
+    );
+    expect(password).toHaveValue(value);
+    expect(useAuth().login).not.toHaveBeenCalled();
+  });
+
   it("focuses and describes a mismatched confirmation before calling registration", async () => {
     render(<RegisterForm />);
     fireEvent.change(screen.getByLabelText("Branch of service"), {

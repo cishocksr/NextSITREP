@@ -126,7 +126,7 @@ class PostgreSqlIT {
         flyway.validate();
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1", "2");
+                String.class)).containsExactly("1", "2", "3");
     }
 
     @Test
@@ -136,9 +136,10 @@ class PostgreSqlIT {
         try (var app = start("t11")) {
             verifyApplicationDatabase(app);
             try (var alice = new Session(app); var bob = new Session(app)) {
-                alice.register(ALICE);
+                verifyConcurrentWrites(app, jdbc);
+                alice.register(" Alice@Example.Test ");
                 bob.register(BOB);
-                var input = request("fixture", "synthetic");
+                var input = request("fixture", "VA_FACILITIES");
                 var saved = alice.write("POST", SAVED, input, 201);
                 assertThat(saved.notes()).isEqualTo(input.notes());
                 assertThat(saved.savedAt()).isNotNull();
@@ -165,7 +166,7 @@ class PostgreSqlIT {
         assertThat(jdbc.queryForObject("select count(*) from saved_resources", Integer.class)).isEqualTo(2);
         try (var restarted = start("t11"); var alice = new Session(restarted); var bob = new Session(restarted)) {
             verifyApplicationDatabase(restarted);
-            alice.login(ALICE);
+            alice.login("ALICE@EXAMPLE.TEST");
             bob.login(BOB);
             assertThat(alice.list()).containsExactly(updated);
             alice.write("DELETE", SAVED + "/" + updated.id(), null, 204);
@@ -211,6 +212,26 @@ class PostgreSqlIT {
                         assertThat(error.getSQLState()).isEqualTo(state));
     }
 
+    private static void verifyConcurrentWrites(ConfigurableApplicationContext app, JdbcTemplate jdbc) throws Exception {
+        try (var first = new Session(app); var second = new Session(app);
+             var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            String email = "race@example.test";
+            var start = new java.util.concurrent.CyclicBarrier(2);
+            var a = pool.submit(() -> { start.await(); return first.registrationStatus(email); });
+            var b = pool.submit(() -> { start.await(); return second.registrationStatus(" RACE@example.test "); });
+            assertThat(java.util.List.of(a.get(), b.get())).containsExactlyInAnyOrder(201, 409);
+            assertThat(jdbc.queryForObject("select count(*) from users where email=?", Integer.class, email)).isOne();
+            first.login(email);
+            second.login(email);
+            var body = request("parallel", "VA_FACILITIES");
+            var c = pool.submit(() -> { start.await(); return first.writeStatus(SAVED, body); });
+            var d = pool.submit(() -> { start.await(); return second.writeStatus(SAVED, body); });
+            assertThat(java.util.List.of(c.get(), d.get())).containsExactlyInAnyOrder(201, 409);
+            assertThat(first.list()).hasSize(1);
+            first.write("DELETE", SAVED + "/" + first.list()[0].id(), null, 204);
+        }
+    }
+
     /** Real loopback HTTP, separate cookie stores and the application's CSRF bootstrap. */
     private static final class Session implements AutoCloseable {
         private final CookieManager cookies = new CookieManager();
@@ -242,7 +263,26 @@ class PostgreSqlIT {
             return expected == 200 || expected == 201 ? json.readValue(response, SavedResourceResponse.class) : null;
         }
 
+        int registrationStatus(String email) throws Exception {
+            return writeStatus("/api/v1/auth/register", Map.of("email", email, "password", PASSWORD,
+                    "firstName", "Synthetic", "lastName", "Tester", "branchOfService", "ARMY", "zipCode", "12345"));
+        }
+
+        int writeStatus(String path, Object body) throws Exception {
+            var response = exchange("POST", path, body);
+            if (response.statusCode() == 409) {
+                assertThat(response.body()).doesNotContain("@", "parallel", "23505", "uq_", "synthetic");
+            }
+            return response.statusCode();
+        }
+
         private String send(String method, String path, Object body, int status) throws Exception {
+            var response = exchange(method, path, body);
+            assertThat(response.statusCode()).as("%s %s", method, path).isEqualTo(status);
+            return response.body();
+        }
+
+        private HttpResponse<String> exchange(String method, String path, Object body) throws Exception {
             var request = HttpRequest.newBuilder(URI.create(origin + path)).timeout(Duration.ofSeconds(10));
             if (!method.equals("GET")) {
                 send("GET", "/api/v1/auth/csrf", null, 204);
@@ -252,9 +292,7 @@ class PostgreSqlIT {
             }
             request.header("Content-Type", "application/json").method(method, body == null
                     ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));
-            var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-            assertThat(response.statusCode()).as("%s %s", method, path).isEqualTo(status);
-            return response.body();
+            return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
         }
 
         @Override

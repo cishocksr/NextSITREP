@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.security.Principal;
 import java.util.List;
+import com.veteransconnect.validation.InvalidField;
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.UUID;
 
 /**
@@ -38,12 +40,24 @@ public class UserController {
             @RequestParam(required = false) String email,
             @RequestParam(required = false) BranchOfService branch,
             @RequestParam(required = false) String zipCode,
+            HttpServletRequest request,
             Principal principal) {
 
+        int filters = 0;
+        for (String field : List.of("email", "branch", "zipCode")) {
+            String[] values = request.getParameterValues(field);
+            if (values != null && (++filters > 1 || values.length != 1 || values[0].isBlank())) {
+                throw new InvalidField(field);
+            }
+        }
+        if (email != null && (email.length() > 255 || !email.strip().matches("[^@\\s]+@[^@\\s]+"))) {
+            throw new InvalidField("email");
+        }
+        if (zipCode != null && !zipCode.matches("[0-9]{5}")) throw new InvalidField("zipCode");
         UserResponse currentUser = userService.getUserByEmail(principal.getName());
 
         if (email != null) {
-            if (!currentUser.email().equalsIgnoreCase(email.trim())) {
+            if (!currentUser.email().equals(com.veteransconnect.validation.EmailIdentity.canonical(email))) {
                 throw new AccessDeniedException("Cannot access another user's profile");
             }
             return ResponseEntity.ok(currentUser);
@@ -57,7 +71,7 @@ public class UserController {
 
         if (zipCode != null) {
             return ResponseEntity.ok(
-                    currentUser.zipCode().equals(zipCode.trim()) ? List.of(currentUser) : List.of()
+                    zipCode.trim().equals(currentUser.zipCode()) ? List.of(currentUser) : List.of()
             );
         }
 

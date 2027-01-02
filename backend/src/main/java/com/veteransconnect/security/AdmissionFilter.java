@@ -93,7 +93,7 @@ public final class AdmissionFilter extends OncePerRequestFilter {
         String account = null;
         if (group.account > 0) {
             // This stage runs after authorization, using only the verified security context.
-            // Preserve distinct stored names even if registration allows case variants.
+            // The principal carries the canonical stored name.
             account = SecurityContextHolder.getContext().getAuthentication().getName();
         }
         try {
@@ -106,6 +106,13 @@ public final class AdmissionFilter extends OncePerRequestFilter {
             return;
         }
         try {
+            String query = request.getQueryString();
+            if (stage == Stage.INGRESS && query != null && query.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 2048) {
+                response.setStatus(414);
+                response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+                response.getWriter().write("{\"message\":\"Query too long\",\"status\":414}");
+                return;
+            }
             chain.doFilter(request, response);
         } finally {
             window.leave(client, account);
@@ -130,6 +137,6 @@ public final class AdmissionFilter extends OncePerRequestFilter {
     }
 
     static String identity(String name) {
-        return name != null && name.length() <= 320 ? name.strip().toLowerCase(Locale.ROOT) : "";
+        return name != null && name.length() <= 320 ? com.veteransconnect.validation.EmailIdentity.canonical(name) : "";
     }
 }

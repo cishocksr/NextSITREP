@@ -78,7 +78,7 @@ class UserServiceTest {
         when(userRepository.existsByEmail(anyString())).thenReturn(false);
         // Stub the encoder so the service doesn't call the real BCrypt (slow in tests)
         when(passwordEncoder.encode(anyString())).thenReturn("$2a$10$hashedpassword");
-        when(userRepository.save(any(User.class))).thenReturn(validUser);
+        when(userRepository.saveAndFlush(any(User.class))).thenReturn(validUser);
 
         // When
         UserResponse response = userService.registerUser(validRequest);
@@ -92,7 +92,7 @@ class UserServiceTest {
         verify(userRepository).existsByEmail(validRequest.email());
         // Confirm the password was encoded before saving
         verify(passwordEncoder).encode(validRequest.password());
-        verify(userRepository).save(any(User.class));
+        verify(userRepository).saveAndFlush(any(User.class));
     }
 
     @Test
@@ -110,7 +110,7 @@ class UserServiceTest {
         verify(passwordEncoder).encode(validRequest.password());
 
         verify(userRepository).existsByEmail(validRequest.email());
-        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
     }
 
     @Test
@@ -131,7 +131,7 @@ class UserServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Invalid branch of service");
 
-        verify(userRepository, never()).save(any(User.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
     }
 
     // ========== RETRIEVAL TESTS ==========

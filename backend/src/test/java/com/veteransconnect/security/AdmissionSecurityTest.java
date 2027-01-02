@@ -74,6 +74,57 @@ class AdmissionSecurityTest {
     }
 
     @Test
+    void rejectsMalformedOversizedAndAmbiguousRequestsBeforeServiceWork() throws Exception {
+        String path = "/api/v1/auth/login";
+        int peer = 70;
+        for (String body : new String[]{"{", "[]", "{\"email\":\"private-marker\",\"email\":null}",
+                "{\"email\":true}", "{\"password\":123}", "{} {}"}) {
+            mvc.perform(mutation(post(path), peer++).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private-marker"))));
+        }
+        mvc.perform(mutation(post(path), peer++).content(" ".repeat(65534) + "{}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.email").exists());
+        mvc.perform(mutation(post(path), peer++).content(" ".repeat(65535) + "{}"))
+                .andExpect(status().isPayloadTooLarge());
+        mvc.perform(mutation(post("/api/v1/auth/register"), peer++).content("{\"branchOfService\":\"secret-marker\"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.branchOfService").exists())
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("secret-marker"))));
+        mvc.perform(from(get("/api/v1/resources/search?keyword=" + "a".repeat(2041)), peer))
+                .andExpect(status().isUriTooLong());
+        verifyNoInteractions(search);
+    }
+
+    @Test
+    void badSearchInputsCannotReachProviders() throws Exception {
+        int peer = 90;
+        for (String field : new String[]{"radius", "radius", "category", "zipCode", "keyword"}) {
+            String value = switch (field) {
+                case "radius" -> peer == 90 ? "1.5" : "101";
+                case "keyword" -> "x".repeat(101);
+                default -> "private-marker";
+            };
+            var request = get("/api/v1/resources/search").param(field, value);
+            if (!field.equals("zipCode")) request.param("zipCode", "12345");
+            mvc.perform(from(request, peer).header(HttpHeaders.AUTHORIZATION, "Bearer " + token("query" + peer++ + "@example.test")))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors." + field).exists())
+                    .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("private-marker"))));
+        }
+        verifyNoInteractions(search);
+    }
+
+    @Test
+    void unexpectedErrorsNeverEchoPrivateValues() throws Exception {
+        String email = "unexpected@example.test";
+        when(search.search("12345", null, null, null, email)).thenThrow(new RuntimeException("secret-marker"));
+        mvc.perform(from(get("/api/v1/resources/search"), 101).param("zipCode", "12345")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(email)))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("Unable to complete request"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("secret-marker"))));
+    }
+
+    @Test
     void knownAndUnknownLoginsReceiveTheSameFailureAndThrottleAcrossPeers() throws Exception {
         var known = user("known@example.test");
         known.setPasswordHash(encoder.encode("synthetic-correct-password"));
@@ -87,7 +138,7 @@ class AdmissionSecurityTest {
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.message").value("Invalid email or password"))
                     .andExpect(cookie().doesNotExist("vc_session"));
-            limited(mvc.perform(mutation(post("/api/v1/auth/login"), peer++).content(body)), "61");
+            limited(mvc.perform(mutation(post("/api/v1/auth/login"), peer++).content(body.replace(email, " " + email.toUpperCase(java.util.Locale.ROOT) + " "))), "61");
         }
     }
 

@@ -23,6 +23,17 @@ export function normalizeSearch(input: SearchInput): SubmittedSearch {
   const zipCode = input.zipCode.trim();
   if (!/^[0-9]{5}$/.test(zipCode))
     throw new Error("Enter a five-digit ZIP code.");
+  if (
+    (input.keyword?.length ?? 0) > 100 ||
+    Array.from(input.keyword ?? "").some(
+      (c) =>
+        c.charCodeAt(0) < 32 ||
+        (c.charCodeAt(0) >= 127 && c.charCodeAt(0) <= 159),
+    )
+  )
+    throw new Error(
+      "Use a keyword of up to 100 characters without control characters.",
+    );
   const category = input.category || undefined;
   if (category && !Object.hasOwn(CATEGORY_LABELS, category)) {
     throw new Error("Choose a valid resource category.");

@@ -7,6 +7,7 @@ import com.veteransconnect.exception.UserNotFoundException;
 import com.veteransconnect.model.User;
 import com.veteransconnect.model.enums.BranchOfService;
 import com.veteransconnect.repository.UserRepository;
+import com.veteransconnect.validation.EmailIdentity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -39,7 +40,7 @@ public class UserServiceImpl implements UserService {
             throw new DuplicateEmailException("Email already registered");
         }
 
-        User savedUser = userRepository.save(user);
+        User savedUser = userRepository.saveAndFlush(user);
         return mapToResponse(savedUser);
     }
 
@@ -54,7 +55,7 @@ public class UserServiceImpl implements UserService {
     @Override
     @Transactional(readOnly = true)
     public UserResponse getUserByEmail(String email) {
-        User user = userRepository.findByEmail(email)
+        User user = userRepository.findByEmail(EmailIdentity.canonical(email))
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
         return mapToResponse(user);
     }

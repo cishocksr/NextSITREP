@@ -50,6 +50,45 @@ describe("api unauthorized handling", () => {
     vi.spyOn(document, "cookie", "get").mockReturnValue("XSRF-TOKEN=test-csrf");
   });
 
+  it("retains known field names without echoing server content", async () => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            message: "private-marker",
+            errors: {
+              email: "private-marker",
+              password: 42,
+              untrusted: "secret",
+            },
+          },
+          { status: 400 },
+        ),
+      );
+    await expect(
+      authApi.login({ email: "test@example.test", password: "test" }),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: "Check your entries and try again.",
+      fields: { email: "Enter a valid email address of up to 255 characters." },
+    });
+  });
+
+  it("retains retry guidance and discards unexpected error text", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response("private-marker", {
+        status: 429,
+        headers: { "Retry-After": "60" },
+      }),
+    );
+    await expect(resourceApi.getSaved()).rejects.toMatchObject({
+      status: 429,
+      retryAfter: 60,
+      message: "Too many requests. Try again in 60 seconds.",
+    });
+  });
+
   it("does not run the global unauthorized handler when login fails", async () => {
     const onUnauthorized = vi.fn();
     setOnUnauthorized(onUnauthorized);

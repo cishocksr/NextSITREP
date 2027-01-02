@@ -43,7 +43,7 @@ class PostgreSqlMigrationIT {
         DatabaseMigration.migrate(PostgreSqlIT.url("t11"), password);
         DatabaseMigration.migrate(PostgreSqlIT.url("t11"), password);
         assertThat(jdbc.queryForList("select installed_by from flyway_schema_history order by installed_rank",
-                String.class)).containsExactly(ROLE, ROLE);
+                String.class)).containsExactly(ROLE, ROLE, ROLE);
     }
 
     @Test
@@ -56,11 +56,34 @@ class PostgreSqlMigrationIT {
                 insert into users (id,email,first_name,last_name,branch_of_service,zip_code,
                                    password_hash,created_at,updated_at)
                 values (?,?,'Fixture','Tester','MARINES','12345','synthetic',now(),now())
-                """, id, "legacy@example.test");
+                """, id, " Legacy@Example.Test ");
         DatabaseMigration.migrate(PostgreSqlIT.url("t11_upgrade"), password);
         assertThat(jdbc.queryForObject("select branch_of_service from users where id=?", String.class, id))
                 .isEqualTo("MARINE_CORPS");
+        assertThat(jdbc.queryForObject("select email from users where id=?", String.class, id))
+                .isEqualTo("legacy@example.test");
+        PostgreSqlIT.assertState("23514", () -> jdbc.update("update users set email='LEGACY@example.test' where id=?", id));
         PostgreSqlIT.assertState("23514", () -> jdbc.update("update users set branch_of_service='MARINES' where id=?", id));
+    }
+
+    @Test
+    void collisionBlocksUpgradeWithoutReassigningAccounts() throws SQLException {
+        var jdbc = emptyDatabase("t31_collision");
+        Flyway.configure().dataSource(jdbc.getDataSource()).target("2").load().migrate();
+        for (String email : java.util.List.of("Test@example.test", " test@example.test ")) {
+            jdbc.update("""
+                    insert into users (id,email,first_name,last_name,branch_of_service,zip_code,
+                                       password_hash,created_at,updated_at)
+                    values (?,?,'Fixture','Tester','ARMY','12345','synthetic',now(),now())
+                    """, UUID.randomUUID(), email);
+        }
+        var before = jdbc.queryForList("select id,email from users order by id");
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> DatabaseMigration.migrate(PostgreSqlIT.url("t31_collision"), password))
+                .hasStackTraceContaining("Owner review required").hasStackTraceContaining("Email collision");
+        assertThat(jdbc.queryForList("select id,email from users order by id")).isEqualTo(before);
+        assertThat(jdbc.queryForObject("select count(*) from flyway_schema_history where version='3'", Integer.class))
+                .isZero();
     }
 
     @Test

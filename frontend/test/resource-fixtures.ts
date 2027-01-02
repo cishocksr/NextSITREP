@@ -2,7 +2,7 @@ import type { ResourceSearchResult, SavedResourceResponse } from "@/lib/types";
 
 const fields = {
   externalId: "facility-1",
-  sourceApi: "VA",
+  sourceApi: "VA_FACILITIES",
   name: "Clinic",
   category: "HEALTHCARE" as const,
   description: null,
