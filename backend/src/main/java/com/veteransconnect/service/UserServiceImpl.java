@@ -33,11 +33,12 @@ public class UserServiceImpl implements UserService {
             throw new IllegalArgumentException("Invalid branch of service");
         }
 
+        // Perform the same password hashing work before the duplicate check.
+        User user = mapToEntity(request);
         if (userRepository.existsByEmail(request.email())) {
-            throw new DuplicateEmailException("Email already registered: " + request.email());
+            throw new DuplicateEmailException("Email already registered");
         }
 
-        User user = mapToEntity(request);
         User savedUser = userRepository.save(user);
         return mapToResponse(savedUser);
     }
@@ -46,7 +47,7 @@ public class UserServiceImpl implements UserService {
     @Transactional(readOnly = true)
     public UserResponse getUserById(UUID id) {
         User user = userRepository.findById(id)
-                .orElseThrow(() -> new UserNotFoundException("User not found with id: " + id));
+                .orElseThrow(() -> new UserNotFoundException("User not found"));
         return mapToResponse(user);
     }
 
@@ -54,7 +55,7 @@ public class UserServiceImpl implements UserService {
     @Transactional(readOnly = true)
     public UserResponse getUserByEmail(String email) {
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new UserNotFoundException("User not found with email: " + email));
+                .orElseThrow(() -> new UserNotFoundException("User not found"));
         return mapToResponse(user);
     }
 

@@ -1,6 +1,8 @@
 package com.veteransconnect.exception;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -40,7 +42,7 @@ public class GlobalExceptionHandler {
             DuplicateEmailException ex) {
 
         ErrorResponse error = new ErrorResponse(
-                ex.getMessage(),
+                "Unable to complete registration. Check your details or sign in.",
                 HttpStatus.CONFLICT.value(),
                 LocalDateTime.now()
         );
@@ -132,16 +134,11 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(RateLimitExceededException.class)
-    public ResponseEntity<ErrorResponse> handleRateLimitExceededException(
-            RateLimitExceededException ex) {
-
-        ErrorResponse error = new ErrorResponse(
-                ex.getMessage(),
-                HttpStatus.TOO_MANY_REQUESTS.value(),
-                LocalDateTime.now()
-        );
-
-        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(error);
+    public ResponseEntity<String> handleRateLimitExceededException(RateLimitExceededException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(ex.retryAfterSeconds()))
+                .body(RateLimitExceededException.BODY);
     }
 
     @ExceptionHandler(com.veteransconnect.client.GeocodingService.GeocodingException.class)

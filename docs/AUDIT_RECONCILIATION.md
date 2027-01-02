@@ -66,7 +66,7 @@ Every detailed finding below includes current evidence, remedy, tests and separa
 | [R11](#r11) | High | Database operations: Backup/restore and migration least privilege lack execution evidence | Needs Verification | Yes | Yes | P0 |
 | [R12](#r12) | Medium | Reliability/operations: Observability/readiness exists only in part | Partially Fixed | Yes | Yes | P0 |
 | [R13](#r13) | High | Testing: Security coverage improved; persistence/real-PG/browser coverage is still missing | Partially Fixed | Yes | Yes | P0 |
-| [R14](#r14) | High | Abuse prevention: Authentication/resource admission is still bypassable and unbounded | Partially Fixed | No | Yes | P1 |
+| [R14](#r14) | High | Abuse prevention: Application admission and deployed abuse controls | Partially Fixed | No | Yes | P1 |
 | [R15](#r15) | High | Authentication UX/API client: Logout/auth-transition failures and 403 handling remain unsafe UX | Open | No | Yes | P1 |
 | [R16](#r16) | Medium | Client session state: Browser persistence, hydration and cross-tab expiry are fragile | Open | No | Yes | P1 |
 | [R17](#r17) | High | Backend authentication lifecycle: Session lifecycle, account recovery and environment claims are incomplete | Open | No | Yes | P1 |
@@ -301,16 +301,18 @@ Development blocker: **Yes**. Production blocker: **Yes**. Implementation order:
 
 <a id="r14"></a>
 
-### R14 — Authentication/resource admission is still bypassable and unbounded
+### R14 — Application admission and deployed abuse controls
 
 **High · Partially Fixed · Abuse prevention · Confirmed gap**  
 Development blocker: **No**. Production blocker: **Yes**. Implementation order: **P1**.
+
+**2027-01-01 · [R14 local implementation](architecture/R14_IMPLEMENTATION.md) pending owner review.** Rolling client, account and aggregate limits now cover authentication, invalid submissions, whole searches, reads and mutations. Local 429s include retry guidance. Retain High and Partially Fixed pending actual ingress attribution, edge protections, capacity and restart evidence, and owner resolution of distinguishable registration outcomes. The earlier findings below describe the baseline.
 
 **2026-12-31 · [T13 local implementation](architecture/T13_IMPLEMENTATION.md) pending owner review.** VA miss admission now limits each authenticated account and the process. Authentication limiter state, invalid input paths, whole-search admission and replica coordination remain separate work. The original audit evidence below is historical.
 
 **Evidence:** [backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java:24](../backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java#L24); [backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java:47](../backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java#L47); [backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java:70](../backend/src/main/java/com/veteransconnect/security/AuthRateLimiter.java#L70).
 
-**Current finding and rationale:** H2-B removed raw XFF trust and established container-normalized identity. The limiter still keys endpoint+IP+email without aggregate account/IP caps or eviction; invalid DTO paths precede it, restart/replicas reset state and Retry-After is absent. Memory/cost abuse is not closed by safe forwarding.
+**Historical finding and rationale:** H2-B removed raw XFF trust and established container-normalized identity. The limiter still keys endpoint+IP+email without aggregate account/IP caps or eviction; invalid DTO paths precede it, restart/replicas reset state and Retry-After is absent. Memory/cost abuse is not closed by safe forwarding.
 
 **Recommended remediation:** Use bounded expiring single-instance state, independent aggregate limits and deliberate 429/retry semantics; validate identity at the actual ingress. Revisit shared state only when scaling requires it, not by adding Redis preemptively.
 

@@ -104,7 +104,10 @@ class UserServiceTest {
         // When & Then
         assertThatThrownBy(() -> userService.registerUser(validRequest))
                 .isInstanceOf(DuplicateEmailException.class)
-                .hasMessageContaining("Email already registered");
+                .hasMessageContaining("Email already registered")
+                .hasMessageNotContaining(validRequest.email());
+
+        verify(passwordEncoder).encode(validRequest.password());
 
         verify(userRepository).existsByEmail(validRequest.email());
         verify(userRepository, never()).save(any(User.class));
