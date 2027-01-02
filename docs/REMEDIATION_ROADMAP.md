@@ -56,6 +56,7 @@ These tasks implement or verify the already proposed boundaries after G0 approva
 
 | Task | Register | Small implementation/evidence unit | Required acceptance test | Complexity / dependency |
 | --- | --- | --- | --- | --- |
+| R14 follow-up | R14 | [Application admission](architecture/R14_IMPLEMENTATION.md) implemented locally, pending owner review. Production remains blocked. | Verify deployed peer attribution, spoof resistance, edge limits, shared-network capacity and restart holds. Resolve registration disclosure. | Single serving backend only. Preserve T13 and T14 gates. |
 | T23 | R15 | Separate 401 expiry from 403 permission/CSRF failures in the API/session callback. | Valid-session 403 keeps session; expired 401 ends it; stale responses cannot log out a later session; CSRF bootstrap failure remains fail-closed. | S–M; preserve H1. |
 | T24 | R15 | Make logout an awaited coordinated transition with pending/error/retry feedback. | Failed/slow logout never claims confirmed cookie termination; rapid logout/login cannot clear the new cookie; sensitive UI cleanup/reload reconciliation agree. | M; T23; no unrelated auth rewrite. |
 | T25 | R16, R40 | Make bootstrap/cache optional, exception-safe and runtime-validated; remove unnecessary persisted identity/ZIP. | Storage denied/corrupt/profile mismatch cases settle loading safely; branch rendering cannot crash; /me remains authoritative. | M; agree minimum retained state. |

@@ -1,6 +1,10 @@
 package com.veteransconnect.config;
 
+import com.veteransconnect.security.AdmissionFilter;
 import com.veteransconnect.security.JwtAuthenticationFilter;
+import org.springframework.core.env.Environment;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.csrf.CsrfFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -54,7 +58,7 @@ public class SecurityConfig {
     private boolean httpsRequired;
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, Environment environment) throws Exception {
         CsrfTokenRequestAttributeHandler csrfRequestHandler = new CsrfTokenRequestAttributeHandler();
         csrfRequestHandler.setCsrfRequestAttributeName(null);
 
@@ -100,6 +104,8 @@ public class SecurityConfig {
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
             .authenticationProvider(authenticationProvider())
+            .addFilterBefore(new AdmissionFilter(environment, AdmissionFilter.Stage.INGRESS), CsrfFilter.class)
+            .addFilterAfter(new AdmissionFilter(environment, AdmissionFilter.Stage.OPERATION), AuthorizationFilter.class)
             .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterAfter(new HttpsRequirementFilter(httpsRequired), HeaderWriterFilter.class)
             .headers(headers -> headers
@@ -139,6 +145,7 @@ public class SecurityConfig {
         config.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-XSRF-TOKEN"));
         config.setAllowCredentials(true);
 
+        config.setExposedHeaders(List.of("Retry-After"));
         config.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
