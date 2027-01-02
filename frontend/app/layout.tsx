@@ -26,7 +26,7 @@ export default async function RootLayout({
   // Per-response CSP nonces must be applied during request-time rendering.
   await connection();
   return (
-    <html lang="en">
+    <html lang="en" data-scroll-behavior="smooth">
       <body className="antialiased min-h-screen bg-slate-50">
         <AuthProvider>
           <div className="flex min-h-screen flex-col">

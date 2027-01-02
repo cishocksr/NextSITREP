@@ -3,7 +3,9 @@ package com.veteransconnect.client;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.veteransconnect.config.ProviderSettings;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.env.Environment;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -31,19 +33,26 @@ public class VaFacilitiesClient {
 
     private final RestClient restClient;
     private final String apiKey;
-    private record Query(double latitude, double longitude, String type, int radius, int perPage) {}
+    private record Query(double latitude, double longitude, String type, int radius, int perPage) {
+        @Override public String toString() { return "Query[redacted]"; }
+    }
     private final ProviderGate<Query, List<VaFacility>> gate;
 
     @Autowired
     public VaFacilitiesClient(
             RestClient.Builder restClientBuilder,
-            @Value("${va.api.base-url}") String baseUrl,
-            @Value("${va.api.key:}") String apiKey,
+            Environment environment,
             @Value("${va.api.connect-timeout-ms:2000}") int connectTimeoutMs,
             @Value("${va.api.read-timeout-ms:5000}") int readTimeoutMs,
             @Value("${va.api.requests-per-minute:45}") int budget,
             @Value("${va.api.account-requests-per-minute:9}") int accountBudget,
             @Value("${va.api.max-concurrent:4}") int concurrency) {
+        this(restClientBuilder, environment.getRequiredProperty("va.api.base-url"), ProviderSettings.vaKey(environment),
+                connectTimeoutMs, readTimeoutMs, budget, accountBudget, concurrency);
+    }
+
+    VaFacilitiesClient(RestClient.Builder restClientBuilder, String baseUrl, String apiKey,
+                       int connectTimeoutMs, int readTimeoutMs, int budget, int accountBudget, int concurrency) {
         this(
                 restClientBuilder
                         .requestFactory(ProviderTransport.create(connectTimeoutMs, readTimeoutMs))
@@ -75,10 +84,11 @@ public class VaFacilitiesClient {
             int radiusMiles,
             String account) {
 
-        if (!SUPPORTED_FACILITY_TYPES.contains(facilityType)) {
-            throw new IllegalArgumentException("Unsupported VA facility type: " + facilityType);
+        if (facilityType == null || !SUPPORTED_FACILITY_TYPES.contains(facilityType)) {
+            throw new IllegalArgumentException("Unsupported VA facility type");
         }
 
+        if (!(Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180)) throw new ProviderGate.Unavailable();
         validateApiKey();
         Query query = new Query(latitude == 0 ? 0 : latitude, longitude == 0 ? 0 : longitude,
                 facilityType, radiusMiles, PER_PAGE);
@@ -103,8 +113,8 @@ public class VaFacilitiesClient {
                     .retrieve())
                     .body(VaApiResponse.class);
 
-            if (response == null || response.data() == null) {
-                log.warn("VA API returned null/empty response");
+            if (response == null || response.data() == null || response.errors() != null) {
+                log.warn("VA API returned an invalid response");
                 throw new VaFacilitiesServiceUnavailableException("VA Facilities unavailable. Please try again later.");
             }
 
@@ -114,14 +124,14 @@ public class VaFacilitiesClient {
                         .filter(d -> d != null && d.id() != null)
                         .collect(Collectors.toMap(
                                 VaDistance::id,
-                                d -> d.distance() != null ? d.distance() : 0.0,
+                                VaFacilitiesClient::validatedDistance,
                                 (first, ignored) -> first
                         ));
             }
 
             final Map<String, Double> finalDistanceMap = distanceMap;
             var facilities = response.data().stream()
-                    .filter(f -> f != null && f.id() != null && !f.id().isBlank())
+                    .filter(f -> usableFacility(f, query.type()))
                     .map(f -> f.withDistance(finalDistanceMap.getOrDefault(f.id(), 0.0)))
                     .toList();
             if (!response.data().isEmpty() && facilities.isEmpty()) throw new ProviderGate.Unavailable();
@@ -132,7 +142,7 @@ public class VaFacilitiesClient {
             if (e.getStatusCode() == HttpStatus.UNAUTHORIZED || e.getStatusCode() == HttpStatus.FORBIDDEN) {
                 log.error("VA Facilities authentication rejected (HTTP {})", e.getStatusCode().value());
                 throw new VaFacilitiesConfigurationException(
-                        "VA Facilities API key is missing or invalid. Set VA_API_KEY and restart the backend.");
+                        "VA Facilities API key is missing or invalid.");
             }
 
             log.error("VA Facilities request failed (HTTP {})", e.getStatusCode().value());
@@ -145,13 +155,27 @@ public class VaFacilitiesClient {
         }
     }
 
+    private static boolean usableFacility(VaFacility facility, String requestedType) {
+        if (facility == null || facility.id() == null || facility.id().isBlank()
+                || facility.name() == null || facility.name().isBlank()) return false;
+        return switch (requestedType) {
+            case "health" -> "va_health_facility".equals(facility.facilityType());
+            case "benefits" -> "va_benefits_facility".equals(facility.facilityType());
+            case "vet_center" -> "vet_center".equals(facility.facilityType());
+            default -> false;
+        };
+    }
+
+    private static double validatedDistance(VaDistance entry) {
+        if (entry.distance() == null) return 0.0; // Existing unknown-distance contract, tracked in T37.
+        if (!Double.isFinite(entry.distance()) || entry.distance() < 0) throw new ProviderGate.Unavailable();
+        return entry.distance();
+    }
+
     private void validateApiKey() {
-        if (apiKey == null
-                || apiKey.isBlank()
-                || "your-va-api-key-here".equals(apiKey)
-                || "your_va_api_key_here".equals(apiKey)) {
+        if (!ProviderSettings.usableKey(apiKey)) {
             throw new VaFacilitiesConfigurationException(
-                    "VA Facilities API key is missing or invalid. Set VA_API_KEY and restart the backend.");
+                    "VA Facilities API key is missing or invalid.");
         }
     }
 
@@ -170,7 +194,8 @@ public class VaFacilitiesClient {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record VaApiResponse(
             @JsonProperty("data") List<VaFacility> data,
-            @JsonProperty("meta") VaMeta meta
+            @JsonProperty("meta") VaMeta meta,
+            @JsonProperty("errors") List<?> errors
     ) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)

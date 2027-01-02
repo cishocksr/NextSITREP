@@ -31,6 +31,9 @@ import static com.veteransconnect.support.SavedResourceFixtures.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.anything;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.headerDoesNotExist;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.*;
 
 class ProviderClientTest {
@@ -81,12 +84,22 @@ class ProviderClientTest {
         when(saved.findByUser(first)).thenReturn(List.of(resource(first, "fixture", VaFacilitiesClient.SOURCE_API)));
         when(saved.findByUser(second)).thenReturn(List.of());
         var service = new ResourceSearchServiceImpl(geo, va, saved, users);
-        server.expect(anything()).andRespond(withSuccess("[{\"lat\":\"1\",\"lon\":\"2\"}]", MediaType.APPLICATION_JSON));
-        server.expect(anything()).andRespond(withSuccess("""
-                {"data":[{"id":"fixture","attributes":{"name":"Clinic"}}]}
+        server.expect(requestTo("https://provider.test/search?postalcode=12345&country=us&format=json&limit=1"))
+                .andExpect(header("User-Agent", "Synthetic/1"))
+                .andExpect(headerDoesNotExist("apikey"))
+                .andExpect(headerDoesNotExist("Authorization"))
+                .andExpect(headerDoesNotExist("Cookie"))
+                .andRespond(withSuccess("[{\"lat\":\"1\",\"lon\":\"2\"}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("https://provider.test/services/va_facilities/v1/facilities"
+                        + "?lat=1.0&long=2.0&radius=50&type=health&per_page=20"))
+                .andExpect(header("apikey", "synthetic"))
+                .andExpect(headerDoesNotExist("Authorization"))
+                .andExpect(headerDoesNotExist("Cookie"))
+                .andRespond(withSuccess("""
+                {"data":[{"id":"fixture","attributes":{"name":"Clinic","facilityType":"va_health_facility"}}]}
                 """, MediaType.APPLICATION_JSON));
-        var a = service.search("12345", ResourceCategory.HEALTHCARE, null, 50, first.getEmail());
-        var b = service.search(" 12345 ", ResourceCategory.HEALTHCARE, "clinic", null, second.getEmail());
+        var a = service.search("12345", ResourceCategory.HEALTHCARE, "clinic", 50, first.getEmail());
+        var b = service.search(" 12345 ", ResourceCategory.HEALTHCARE, null, null, second.getEmail());
         assertThat(a.getFirst().isSaved()).isTrue();
         assertThat(b.getFirst().isSaved()).isFalse();
         assertThat(a.toString() + b).doesNotContain("Original notes", first.getEmail(), second.getEmail());
@@ -182,5 +195,64 @@ class ProviderClientTest {
             release.countDown();
             stub.stop(0);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"null", "{}", "{\"id\":\"a\"}", "{\"id\":\"a\",\"attributes\":{\"name\":\"Clinic\"}}",
+            "{\"id\":\"a\",\"attributes\":{\"name\":\" \",\"facilityType\":\"va_health_facility\"}}",
+            "{\"id\":\"a\",\"attributes\":{\"name\":\"Clinic\",\"facilityType\":\"unknown\"}}",
+            "{\"id\":\"a\",\"attributes\":{\"name\":\"Clinic\",\"facilityType\":\"vet_center\"}}"})
+    void invalidRowsCannotMasqueradeAsEmptyOrEnterCache(String row) {
+        server.expect(anything()).andRespond(withSuccess("{\"data\":[" + row + "]}", MediaType.APPLICATION_JSON));
+        server.expect(anything()).andRespond(withSuccess("{\"data\":[]}", MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> va.searchFacilities(1, 2, "health", 50)).isInstanceOf(ProviderGate.Unavailable.class);
+        assertThat(va.searchFacilities(1, 2, "health", 50)).isEmpty();
+        server.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NaN", "Infinity", "-91", "91"})
+    void rejectsInvalidGeocodesAndDoesNotExposeProviderValues(String lat) {
+        server.expect(anything()).andRespond(withSuccess("[{\"lat\":\"" + lat + "\",\"lon\":\"2\"}]", MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> geo.getCoordinatesForZipCode("12345"))
+                .isInstanceOf(GeocodingService.GeocodingServiceUnavailableException.class)
+                .hasMessageNotContaining("12345").hasMessageNotContaining(lat);
+        server.verify();
+    }
+
+    @Test
+    void handlesNullDistanceEntriesAndRejectsInvalidDistances() {
+        String body = """
+                {"data":[{"id":"a","attributes":{"name":"Office","facilityType":"va_benefits_facility"}}],
+                "meta":{"distances":[null,{"id":"a","distance":%s}]}}
+                """;
+        for (String distance : List.of("-1", "\"NaN\"", "3")) {
+            server.expect(anything()).andRespond(withSuccess(body.formatted(distance), MediaType.APPLICATION_JSON));
+        }
+        for (int i = 0; i < 2; i++) {
+            assertThatThrownBy(() -> va.searchFacilities(1, 2, "benefits", 50)).isInstanceOf(ProviderGate.Unavailable.class);
+        }
+        assertThat(va.searchFacilities(1, 2, "benefits", 50).getFirst().distanceMiles()).isEqualTo(3);
+        server.verify();
+    }
+
+    @Test
+    void credentialFailureDoesNotExposeOperatorDetails() {
+        var response = new GlobalExceptionHandler().handleVaFacilitiesException(
+                new VaFacilitiesClient.VaFacilitiesConfigurationException("marker"));
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(response.getBody().toString()).doesNotContain("marker", "VA_API_KEY");
+    }
+
+    @Test
+    void upstreamErrorsCannotTurnIntoAnEmptySuccess() {
+        server.expect(anything()).andRespond(withSuccess("""
+                {"data":[],"errors":[{"detail":"private-marker"}]}
+                """, MediaType.APPLICATION_JSON));
+        assertThatThrownBy(() -> va.searchFacilities(1, 2, "health", 50))
+                .isInstanceOf(VaFacilitiesClient.VaFacilitiesServiceUnavailableException.class)
+                .hasMessageNotContaining("private-marker").hasNoCause();
+        assertThat(new GeocodingService.Coordinates(12.34, 56.78).toString()).isEqualTo("Coordinates[redacted]");
+        server.verify();
     }
 }

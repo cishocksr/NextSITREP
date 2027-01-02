@@ -73,7 +73,9 @@ public class GeocodingService {
         return zipCode != null && ZIP_CODE_PATTERN.matcher(zipCode.trim()).matches();
     }
 
-    public record Coordinates(double latitude, double longitude) {}
+    public record Coordinates(double latitude, double longitude) {
+        @Override public String toString() { return "Coordinates[redacted]"; }
+    }
 
     public Coordinates getCoordinatesForZipCode(String zipCode) {
         String normalizedZipCode = normalizeZipCode(zipCode);
@@ -132,7 +134,9 @@ public class GeocodingService {
     private record NominatimResult(
             @com.fasterxml.jackson.annotation.JsonProperty("lat") String lat,
             @com.fasterxml.jackson.annotation.JsonProperty("lon") String lon
-    ) {}
+    ) {
+        @Override public String toString() { return "NominatimResult[redacted]"; }
+    }
 
     public static class GeocodingException extends RuntimeException {
         public GeocodingException(String message) {

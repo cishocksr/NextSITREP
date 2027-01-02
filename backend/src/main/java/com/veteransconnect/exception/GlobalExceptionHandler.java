@@ -178,7 +178,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleVaFacilitiesException(RuntimeException ex) {
 
         ErrorResponse error = new ErrorResponse(
-                ex.getMessage(),
+                "Resource search is temporarily unavailable. Please try again later.",
                 HttpStatus.SERVICE_UNAVAILABLE.value(),
                 LocalDateTime.now()
         );

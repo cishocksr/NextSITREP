@@ -54,6 +54,15 @@ describe("resource search lifecycle", () => {
     vi.mocked(resourceApi.search).mockResolvedValue([]);
   });
 
+  it("attributes geocoding and warns about history before submission", () => {
+    mount("");
+    expect(
+      screen.getByRole("link", { name: "© OpenStreetMap contributors" }),
+    ).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
+    expect(screen.getByText(/browser history/)).toBeVisible();
+    expect(resourceApi.search).not.toHaveBeenCalled();
+  });
+
   it("discards an older response even when its transport ignores cancellation", async () => {
     const older = deferred<ResourceSearchResult[]>();
     const newer = deferred<ResourceSearchResult[]>();
@@ -104,6 +113,7 @@ describe("resource search lifecycle", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Provider unavailable",
     );
+    expect(screen.getByRole("alert")).not.toHaveTextContent("54321");
     expect(screen.queryByText("First clinic")).not.toBeInTheDocument();
     expect(screen.queryByText("No results found")).not.toBeInTheDocument();
     vi.mocked(resourceApi.search).mockResolvedValueOnce([

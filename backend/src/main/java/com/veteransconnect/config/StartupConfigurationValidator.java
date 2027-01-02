@@ -44,6 +44,7 @@ public final class StartupConfigurationValidator implements EnvironmentPostProce
         }
 
         List<String> errors = new ArrayList<>();
+        ProviderSettings.validate(environment, errors);
         if (!profiles.contains("test")) {
             String url = required(environment, "spring.datasource.url", "SPRING_DATASOURCE_URL", errors);
             if (url != null && !isPostgresUrl(url)) {
@@ -65,8 +66,6 @@ public final class StartupConfigurationValidator implements EnvironmentPostProce
                         errors.add(field + " must not be supplied to the deployed backend");
                     }
                 }
-                String apiKey = required(environment, "va.api.key", "VA_API_KEY", errors);
-                if ("your-va-api-key-here".equals(apiKey)) errors.add("VA_API_KEY is required");
             }
             required(environment, "spring.datasource.password", "SPRING_DATASOURCE_PASSWORD", errors);
         }

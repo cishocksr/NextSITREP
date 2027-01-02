@@ -124,6 +124,20 @@ function ResourcesContent() {
         services, eligibility, costs, and availability with the provider.
       </p>
 
+      <p className="mb-6 max-w-3xl text-sm leading-6 text-slate-700">
+        ZIP lookup uses Nominatim with data from{" "}
+        <a
+          href="https://www.openstreetmap.org/copyright"
+          className="text-blue-700 underline"
+          rel="noreferrer"
+        >
+          © OpenStreetMap contributors
+        </a>
+        . The VA Facilities API receives approximate coordinates, facility type,
+        and radius. Search filters appear in your browser history. Avoid private
+        details in keywords and take care when sharing links.
+      </p>
+
       {/* Filters */}
       <div className="mb-8">
         <ResourceFilters
@@ -158,9 +172,7 @@ function ResourcesContent() {
           <Alert
             variant="error"
             title={
-              requestParams
-                ? `Search near ${requestParams.zipCode} failed`
-                : "Review your search filters"
+              requestParams ? "Search failed" : "Review your search filters"
             }
             message={error}
           />

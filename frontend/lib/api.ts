@@ -209,8 +209,18 @@ export const resourceApi = {
     return request(
       `/api/v1/resources/search?${searchQuery(params)}`,
       decodeSearchResults,
-      { signal },
-    );
+      { signal, cache: "no-store", referrerPolicy: "no-referrer" },
+    ).catch((error: unknown) => {
+      if (signal?.aborted || error instanceof SessionChangedError) throw error;
+      const status = error instanceof ApiError ? error.status : 0;
+      const message =
+        status === 429
+          ? "Search is busy. Please wait a minute and try again."
+          : status === 400
+            ? "Check the ZIP code and search filters, then try again."
+            : "Resource search is temporarily unavailable. Please try again later.";
+      throw new ApiError(message, status);
+    });
   },
 
   getSaved(signal?: AbortSignal): Promise<SavedResourceResponse[]> {

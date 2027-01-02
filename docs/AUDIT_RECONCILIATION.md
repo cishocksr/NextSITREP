@@ -274,6 +274,8 @@ Development blocker: **Yes**. Production blocker: **Yes**. Implementation order:
 **Medium · Partially Fixed · Reliability/operations · Confirmed gap**  
 Development blocker: **Yes**. Production blocker: **Yes**. Implementation order: **P0**.
 
+**2027-01-01 · [T14 local evidence](architecture/T14_IMPLEMENTATION.md) pending owner review.** Provider preflight now checks environment-specific credentials and origins. Actual entitlement, integration health, alert delivery and restart holds remain unverified. Original audit findings below are historical.
+
 **Evidence:** [backend/pom.xml:53](../backend/pom.xml#L53); [docker-compose.yml:81](../docker-compose.yml#L81); [backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java:136](../backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java#L136).
 
 **Current finding and rationale:** Actuator, timeouts and local health probes exist; H2-C defines operational checks. No actual log/metric export, backup/cert alerts or provider readiness proof was observed. API key validation happens at search time, so process/DB health alone is insufficient.
@@ -365,6 +367,8 @@ Development blocker: **No**. Production blocker: **Yes**. Implementation order: 
 
 **High · Open · Privacy/logging/entities · Confirmed gap**  
 Development blocker: **No**. Production blocker: **Yes**. Implementation order: **P1**.
+
+**2027-01-01 · [T14 local evidence](architecture/T14_IMPLEMENTATION.md) pending owner review.** Provider errors and diagnostic records are sanitized. URL filters remain visible to browsers and potentially infrastructure. Deployed log, trace and retention evidence is outstanding. Original audit findings below are historical.
 
 **Evidence:** [backend/src/main/java/com/veteransconnect/service/ResourceSearchServiceImpl.java:50](../backend/src/main/java/com/veteransconnect/service/ResourceSearchServiceImpl.java#L50); [backend/src/main/java/com/veteransconnect/service/SavedResourceServiceImpl.java:60](../backend/src/main/java/com/veteransconnect/service/SavedResourceServiceImpl.java#L60); [backend/src/main/java/com/veteransconnect/model/User.java:18](../backend/src/main/java/com/veteransconnect/model/User.java#L18); [backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java:126](../backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java#L126).
 
@@ -473,6 +477,8 @@ Development blocker: **Yes**. Production blocker: **Yes**. Implementation order:
 
 **2026-12-31 · [T13 local implementation](architecture/T13_IMPLEMENTATION.md) pending owner review.** The branch implements VA attempt limits, Nominatim pacing, bounded coalescing and caches, and independent cooldowns. Deployed profiles already check for a configured key. T14 must still establish authorization, actual allocation, attribution, owned identification and readiness before live acceptance. The original audit evidence below is historical.
 
+**2027-01-01 · [T14 local evidence](architecture/T14_IMPLEMENTATION.md) pending owner review.** T13 controls remain in place. T14 adds visible geocoding attribution, identification checks, endpoint and key separation and an authorization draft. Verify owned contact, policy suitability, actual allocation and restart controls before live use. Original audit findings below are historical.
+
 **Evidence:** [backend/src/main/java/com/veteransconnect/client/GeocodingService.java:115](../backend/src/main/java/com/veteransconnect/client/GeocodingService.java#L115); [backend/src/main/java/com/veteransconnect/client/GeocodingService.java:84](../backend/src/main/java/com/veteransconnect/client/GeocodingService.java#L84); [frontend/components/layout/Footer.tsx:37](../frontend/components/layout/Footer.tsx#L37); [backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java:136](../backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java#L136).
 
 **Current finding and rationale:** No aggregate Nominatim throttle/single-flight/TTL is present; concurrent misses can violate the current [application-wide usage policy](https://operations.osmfoundation.org/policies/nominatim/). Footer omits geocoding attribution, and configured contact ownership is unverified. Provider key validation is late. This blocks normal live-provider Dev acceptance; isolated approved stub-only tests can precede it without calling public services.
@@ -487,6 +493,8 @@ Development blocker: **Yes**. Production blocker: **Yes**. Implementation order:
 
 **Medium · Open · Upstream boundary validation · Confirmed gap**  
 Development blocker: **No**. Production blocker: **Yes**. Implementation order: **P1**.
+
+**2027-01-01 · [T14 local evidence](architecture/T14_IMPLEMENTATION.md) pending owner review.** Synthetic tests distinguish malformed rows, error envelopes and invalid distances from genuine empty results. T13 coordinate checks remain. Contract and representative authorized response evidence are still pending. Original audit findings below are historical.
 
 **Evidence:** [backend/src/main/java/com/veteransconnect/client/GeocodingService.java:135](../backend/src/main/java/com/veteransconnect/client/GeocodingService.java#L135); [backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java:97](../backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java#L97); [backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java:105](../backend/src/main/java/com/veteransconnect/client/VaFacilitiesClient.java#L105).
 

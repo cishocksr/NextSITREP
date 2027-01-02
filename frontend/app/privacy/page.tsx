@@ -16,7 +16,7 @@ export default function PrivacyPage() {
     <>
       <LegalPage
         title="Privacy Policy"
-        lastUpdated="November 10, 2026"
+        lastUpdated="January 1, 2027"
         intro="This Privacy Policy explains what information NextSITREP may collect, how that information is used, and how users can request access, correction, or deletion of their data."
         sections={[
           {
@@ -26,7 +26,7 @@ export default function PrivacyPage() {
               "Account information such as name, email address, branch of service, and ZIP code",
               "Saved resources, bookmarks, notes, preferences, and app settings",
               "Information submitted through account, search, and saved-resource forms",
-              "Technical and application logs, which may include search ZIP codes, categories, keywords, and account or resource details",
+              "Search URLs can contain ZIP codes, categories, keywords, and radius. They may appear in browser history, shared links, and network or server logs.",
             ],
           },
           {
@@ -54,7 +54,11 @@ export default function PrivacyPage() {
           },
           {
             title: "Third-Party Services and APIs",
-            body: "NextSITREP uses the VA Facilities API for facility information and OpenStreetMap Nominatim for ZIP-based geocoding. Searches send location information to these services. Review provider policies before using their services.",
+            body: "When a lookup is needed, our server sends a five-digit ZIP code and country to OpenStreetMap Nominatim. It sends approximate coordinates, facility type, and search radius to the VA Facilities API. The facility type can suggest what help you are looking for. We filter keywords on our server. We do not send your keywords, account details, sign-in cookies, or private notes to either provider. Avoid personal details in keywords.",
+          },
+          {
+            title: "Search Results and Caching",
+            body: "To reduce repeated requests, our server reuses ZIP coordinates for up to 24 hours and VA facility listings for up to five minutes. Expired entries may stay in memory until replacement or restart. We check your saved resources separately for each search.",
           },
           {
             title: "Data Retention and Deletion Requests",
