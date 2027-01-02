@@ -17,6 +17,7 @@ import type {
   UpdateNotesRequest,
   UserRegistrationRequest,
 } from "./types";
+import { websiteUrl } from "./website";
 
 // Browser requests always use the app origin. Next/ingress forwards /api to Spring.
 
@@ -31,10 +32,25 @@ export function setOnUnauthorized(fn: () => void) {
   };
 }
 
+const fieldMessages: Record<string, string> = {
+  email: "Enter a valid email address of up to 255 characters.",
+  password: "Check your password. Use at most 72 UTF-8 bytes.",
+  firstName: "Enter a first name of up to 255 characters.",
+  lastName: "Enter a last name of up to 255 characters.",
+  branchOfService: "Choose a valid branch of service.",
+  zipCode: "Enter a five-digit ZIP code.",
+  radius: "Choose a whole-number radius between 1 and 100 miles.",
+  category: "Choose a valid resource category.",
+  keyword: "Use a keyword of up to 100 characters.",
+  notes: "Check your notes. Use at most 5000 characters.",
+};
+
 export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly fields: Record<string, string> = {},
+    public readonly retryAfter?: number,
   ) {
     super(message);
     this.name = "ApiError";
@@ -134,17 +150,58 @@ async function request<T>(
   }
 
   if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const body = await res.json();
-      if (body && typeof body === "object") {
-        const detail = body.message ?? body.error;
-        if (typeof detail === "string") message = detail;
+    const fields: Record<string, string> = {};
+    if (res.status === 400) {
+      try {
+        const body: unknown = await res.json();
+        if (
+          body &&
+          typeof body === "object" &&
+          "errors" in body &&
+          body.errors &&
+          typeof body.errors === "object" &&
+          !Array.isArray(body.errors)
+        ) {
+          for (const [name, detail] of Object.entries(body.errors)) {
+            if (
+              Object.hasOwn(fieldMessages, name) &&
+              typeof detail === "string" &&
+              detail.length > 0
+            )
+              fields[name] = fieldMessages[name];
+          }
+        }
+      } catch {
+        // Never display arbitrary response text, including proxy errors.
       }
-    } catch {
-      message = `Request failed (${res.status})`;
     }
-    throw new ApiError(message, res.status);
+    const delay = res.headers.get("Retry-After");
+    const retryAfter =
+      delay && /^[1-9][0-9]{0,5}$/.test(delay) ? Number(delay) : undefined;
+    const messages: Record<number, string> = {
+      400: "Check your entries and try again.",
+      401:
+        path === "/api/v1/auth/login"
+          ? "Invalid email or password"
+          : "Authentication required",
+      403: "Access denied",
+      404: "Resource not found.",
+      409:
+        path === "/api/v1/auth/register"
+          ? "Unable to complete registration. Check your details or sign in."
+          : "Resource already saved.",
+      413: "Request too large. Shorten your entries.",
+      414: "Shorten your search and try again.",
+      429: retryAfter
+        ? `Too many requests. Try again in ${retryAfter} seconds.`
+        : "Too many requests. Please try again later.",
+    };
+    throw new ApiError(
+      messages[res.status] ?? "Unable to complete request. Please try again.",
+      res.status,
+      fields,
+      retryAfter,
+    );
   }
 
   if (res.status === 204) {
@@ -219,7 +276,12 @@ export const resourceApi = {
           : status === 400
             ? "Check the ZIP code and search filters, then try again."
             : "Resource search is temporarily unavailable. Please try again later.";
-      throw new ApiError(message, status);
+      throw new ApiError(
+        message,
+        status,
+        error instanceof ApiError ? error.fields : {},
+        error instanceof ApiError ? error.retryAfter : undefined,
+      );
     });
   },
 
@@ -227,7 +289,28 @@ export const resourceApi = {
     return request("/api/v1/resources/saved", decodeSavedResources, { signal });
   },
 
-  save(data: SaveResourceRequest): Promise<SavedResourceResponse> {
+  async save(data: SaveResourceRequest): Promise<SavedResourceResponse> {
+    if (
+      data.sourceApi !== "VA_FACILITIES" ||
+      !data.externalId.trim() ||
+      !data.name.trim() ||
+      data.externalId.length > 255 ||
+      data.name.length > 255 ||
+      (data.description?.length ?? 0) > 10000 ||
+      (data.phone?.length ?? 0) > 20 ||
+      (data.address?.length ?? 0) > 255 ||
+      (data.city?.length ?? 0) > 100 ||
+      (data.website !== null &&
+        (data.website.length > 255 || !websiteUrl(data.website))) ||
+      (data.state !== null && !/^[A-Z]{2}$/.test(data.state)) ||
+      (data.zipCode !== null && !/^[0-9]{5}(-[0-9]{4})?$/.test(data.zipCode)) ||
+      (data.notes?.length ?? 0) > 5000
+    ) {
+      throw new ApiError(
+        "This resource contains invalid details and cannot be saved.",
+        400,
+      );
+    }
     return request("/api/v1/resources/saved", decodeSavedResource, {
       method: "POST",
       body: JSON.stringify(data),

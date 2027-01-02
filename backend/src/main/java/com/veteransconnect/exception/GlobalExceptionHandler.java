@@ -14,6 +14,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
+import com.veteransconnect.validation.InvalidField;
+import com.veteransconnect.validation.RequestBodyLimits;
+import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -29,7 +36,7 @@ public class GlobalExceptionHandler {
             UserNotFoundException ex) {
 
         ErrorResponse error = new ErrorResponse(
-                ex.getMessage(),
+                "User not found",
                 HttpStatus.NOT_FOUND.value(),
                 LocalDateTime.now()
         );
@@ -73,7 +80,7 @@ public class GlobalExceptionHandler {
             IllegalArgumentException ex) {
 
         ErrorResponse error = new ErrorResponse(
-                ex.getMessage(),
+                "Invalid request",
                 HttpStatus.BAD_REQUEST.value(),
                 LocalDateTime.now()
         );
@@ -99,7 +106,7 @@ public class GlobalExceptionHandler {
             AccessDeniedException ex) {
 
         ErrorResponse error = new ErrorResponse(
-                ex.getMessage(),
+                "Access denied",
                 HttpStatus.FORBIDDEN.value(),
                 LocalDateTime.now()
         );
@@ -112,7 +119,7 @@ public class GlobalExceptionHandler {
             SavedResourceNotFoundException ex) {
 
         ErrorResponse error = new ErrorResponse(
-                ex.getMessage(),
+                "Saved resource not found",
                 HttpStatus.NOT_FOUND.value(),
                 LocalDateTime.now()
         );
@@ -125,7 +132,7 @@ public class GlobalExceptionHandler {
             ResourceAlreadySavedException ex) {
 
         ErrorResponse error = new ErrorResponse(
-                ex.getMessage(),
+                "Resource already saved",
                 HttpStatus.CONFLICT.value(),
                 LocalDateTime.now()
         );
@@ -146,7 +153,7 @@ public class GlobalExceptionHandler {
             com.veteransconnect.client.GeocodingService.GeocodingException ex) {
 
         ErrorResponse error = new ErrorResponse(
-                ex.getMessage(),
+                "Check the ZIP code and try again.",
                 HttpStatus.BAD_REQUEST.value(),
                 LocalDateTime.now()
         );
@@ -159,7 +166,7 @@ public class GlobalExceptionHandler {
             com.veteransconnect.client.GeocodingService.GeocodingServiceUnavailableException ex) {
 
         ErrorResponse error = new ErrorResponse(
-                ex.getMessage(),
+                "Resource search is temporarily unavailable. Please try again later.",
                 HttpStatus.SERVICE_UNAVAILABLE.value(),
                 LocalDateTime.now()
         );
@@ -181,5 +188,59 @@ public class GlobalExceptionHandler {
         );
 
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(error);
+    }
+
+    @ExceptionHandler({InvalidField.class, MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<?> invalidParameter(Exception ex) {
+        String field = switch (ex) {
+            case InvalidField invalid -> invalid.field;
+            case MissingServletRequestParameterException missing -> missing.getParameterName();
+            case MethodArgumentTypeMismatchException mismatch -> mismatch.getName();
+            default -> throw new IllegalStateException();
+        };
+        return ResponseEntity.badRequest().body(Map.of("message", "Validation failed", "status", 400,
+                "errors", Map.of(field, "Check this field.")));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<?> malformed() {
+        return error(400, "Invalid request body");
+    }
+
+    @ExceptionHandler(RequestBodyLimits.TooLarge.class)
+    public ResponseEntity<?> tooLarge() {
+        return error(413, "Request body too large");
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<?> conflict(DataIntegrityViolationException ex) {
+        io.micrometer.core.instrument.Metrics.counter("nextsitrep.persistence.integrity").increment();
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation && "23505".equals(violation.getSQLState())) {
+                if ("uq_users_email".equals(violation.getConstraintName())) {
+                    return error(409, "Unable to complete registration. Check your details or sign in.");
+                }
+                if ("uq_saved_resource_user_external".equals(violation.getConstraintName())) {
+                    return error(409, "Resource already saved");
+                }
+            }
+        }
+        return error(500, "Unable to complete request");
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<?> unexpected(Exception ex) {
+        if (ex instanceof org.springframework.web.ErrorResponse webError) {
+            var headers = new HttpHeaders();
+            headers.putAll(webError.getHeaders());
+            return ResponseEntity.status(webError.getStatusCode()).headers(headers)
+                    .body(new ErrorResponse("Request failed", webError.getStatusCode().value(), LocalDateTime.now()));
+        }
+        return error(500, "Unable to complete request");
+    }
+
+    private ResponseEntity<ErrorResponse> error(int status, String message) {
+        return ResponseEntity.status(status).body(new ErrorResponse(message, status, LocalDateTime.now()));
     }
 }

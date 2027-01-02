@@ -8,6 +8,8 @@ import com.veteransconnect.model.enums.ResourceCategory;
 import com.veteransconnect.service.ResourceSearchService;
 import com.veteransconnect.service.SavedResourceService;
 import jakarta.validation.Valid;
+import com.veteransconnect.validation.InvalidField;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,14 +35,25 @@ public class ResourceController {
             @RequestParam String zipCode,
             @RequestParam(required = false) ResourceCategory category,
             @RequestParam(required = false) String keyword,
-            @RequestParam(required = false) Integer radius,
+            @RequestParam(required = false) String radius,
+            HttpServletRequest request,
             Principal principal) {
+
+        for (String field : List.of("zipCode", "category", "keyword", "radius")) {
+            String[] values = request.getParameterValues(field);
+            if (values != null && (values.length != 1 || values[0].isBlank())) throw new InvalidField(field);
+        }
+        if (!zipCode.matches("[0-9]{5}")) throw new InvalidField("zipCode");
+        if (keyword != null && (keyword.length() > 100 || keyword.codePoints().anyMatch(Character::isISOControl))) {
+            throw new InvalidField("keyword");
+        }
+        if (radius != null && !radius.matches("0*(?:[1-9][0-9]?|100)")) throw new InvalidField("radius");
 
         List<ResourceSearchResult> results = resourceSearchService.search(
                 zipCode,
                 category,
                 keyword,
-                radius,
+                radius == null ? null : Integer.valueOf(radius),
                 principal.getName()
         );
 

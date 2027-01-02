@@ -6,21 +6,37 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useAuth } from "@/context/AuthContext";
+import { ApiError } from "@/lib/api";
 
 export function LoginForm() {
   const { login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [fields, setFields] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setFields({});
+    const currentForm = e.currentTarget;
+    if (new TextEncoder().encode(password).length > 72) {
+      setFields({ password: "Password cannot exceed 72 UTF-8 bytes." });
+      currentForm.querySelector<HTMLInputElement>("[name=password]")?.focus();
+      return;
+    }
     setIsLoading(true);
     try {
-      await login({ email, password });
+      await login({ email: email.trim(), password });
     } catch (err) {
+      if (err instanceof ApiError) {
+        setFields(err.fields);
+        const first = Array.from(
+          currentForm.querySelectorAll<HTMLElement>("[name]"),
+        ).find((control) => err.fields[control.getAttribute("name") ?? ""]);
+        first?.focus();
+      }
       setError(
         err instanceof Error ? err.message : "Invalid email or password.",
       );
@@ -41,21 +57,32 @@ export function LoginForm() {
 
       <Input
         label="Email address"
+        name="email"
+        error={fields.email}
+        maxLength={255}
         type="email"
         autoComplete="email"
         required
         value={email}
-        onChange={(e) => setEmail(e.target.value)}
+        onChange={(e) => {
+          setEmail(e.target.value);
+          setFields({ ...fields, email: "" });
+        }}
         placeholder="you@example.com"
       />
 
       <Input
         label="Password"
+        name="password"
+        error={fields.password}
         type="password"
         autoComplete="current-password"
         required
         value={password}
-        onChange={(e) => setPassword(e.target.value)}
+        onChange={(e) => {
+          setPassword(e.target.value);
+          setFields({ ...fields, password: "" });
+        }}
         placeholder="••••••••"
       />
 

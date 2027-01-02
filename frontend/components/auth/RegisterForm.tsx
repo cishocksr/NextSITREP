@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { useAuth } from "@/context/AuthContext";
+import { ApiError } from "@/lib/api";
 import type { BranchOfService } from "@/lib/types";
 import { BRANCH_LABELS } from "@/lib/types";
 
@@ -25,6 +26,7 @@ export function RegisterForm() {
     field: string;
     message: string;
   } | null>(null);
+  const [fields, setFields] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(false);
 
   const [form, setForm] = useState({
@@ -43,12 +45,15 @@ export function RegisterForm() {
     value: (typeof form)[K],
   ) {
     if (fieldError?.field === field) setFieldError(null);
+    setFields({ ...fields, [field]: "" });
     setForm((prev) => ({ ...prev, [field]: value }));
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    setFields({});
+    const currentForm = e.currentTarget;
     setFieldError(null);
     const formElement = e.currentTarget;
     function invalid(field: string, message: string) {
@@ -68,6 +73,13 @@ export function RegisterForm() {
       invalid("password", "Password must be at least 8 characters.");
       return;
     }
+    if (
+      new TextEncoder().encode(form.password).length > 72 ||
+      !/\S/.test(form.password)
+    ) {
+      invalid("password", "Use a nonblank password of at most 72 UTF-8 bytes.");
+      return;
+    }
     if (!form.acceptsLegal) {
       invalid(
         "acceptsLegal",
@@ -81,12 +93,19 @@ export function RegisterForm() {
       await register({
         firstName: form.firstName,
         lastName: form.lastName,
-        email: form.email,
+        email: form.email.trim(),
         branchOfService: form.branchOfService,
         zipCode: form.zipCode,
         password: form.password,
       });
     } catch (err) {
+      if (err instanceof ApiError) {
+        setFields(err.fields);
+        const first = Array.from(
+          currentForm.querySelectorAll<HTMLElement>("[name]"),
+        ).find((control) => err.fields[control.getAttribute("name") ?? ""]);
+        first?.focus();
+      }
       setError(
         err instanceof Error
           ? err.message
@@ -110,6 +129,9 @@ export function RegisterForm() {
       <div className="grid gap-4 sm:grid-cols-2">
         <Input
           label="First name"
+          name="firstName"
+          error={fields.firstName}
+          maxLength={255}
           autoComplete="given-name"
           required
           value={form.firstName}
@@ -118,6 +140,9 @@ export function RegisterForm() {
         />
         <Input
           label="Last name"
+          name="lastName"
+          error={fields.lastName}
+          maxLength={255}
           autoComplete="family-name"
           required
           value={form.lastName}
@@ -128,6 +153,9 @@ export function RegisterForm() {
 
       <Input
         label="Email address"
+        name="email"
+        error={fields.email}
+        maxLength={255}
         type="email"
         autoComplete="email"
         required
@@ -143,7 +171,7 @@ export function RegisterForm() {
           error={
             fieldError?.field === "branchOfService"
               ? fieldError.message
-              : undefined
+              : fields.branchOfService
           }
           required
           options={branchOptions}
@@ -155,6 +183,8 @@ export function RegisterForm() {
         />
         <Input
           label="Zip code"
+          name="zipCode"
+          error={fields.zipCode}
           required
           maxLength={5}
           pattern="[0-9]{5}"
@@ -169,7 +199,9 @@ export function RegisterForm() {
         label="Password"
         name="password"
         error={
-          fieldError?.field === "password" ? fieldError.message : undefined
+          fieldError?.field === "password"
+            ? fieldError.message
+            : fields.password
         }
         type="password"
         autoComplete="new-password"

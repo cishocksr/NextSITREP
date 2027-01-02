@@ -16,7 +16,7 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { useAuth } from "@/context/AuthContext";
-import { resourceApi } from "@/lib/api";
+import { ApiError, resourceApi } from "@/lib/api";
 import {
   normalizeSearch,
   readSearchQuery,
@@ -28,7 +28,12 @@ import type { ResourceSearchParams, ResourceSearchResult } from "@/lib/types";
 type SearchState =
   | { status: "idle" }
   | { status: "loading"; key: string }
-  | { status: "error"; key: string; message: string }
+  | {
+      status: "error";
+      key: string;
+      message: string;
+      fields?: Record<string, string>;
+    }
   | {
       status: "success";
       key: string;
@@ -68,6 +73,7 @@ function ResourcesContent() {
         if (!controller.signal.aborted)
           setSearch({
             status: "error",
+            fields: error instanceof ApiError ? error.fields : undefined,
             key: requestKey,
             message:
               error instanceof Error
@@ -142,6 +148,11 @@ function ResourcesContent() {
       <div className="mb-8">
         <ResourceFilters
           key={key ?? query}
+          fields={
+            search.status === "error" && search.key === key
+              ? search.fields
+              : undefined
+          }
           defaultZip={parsed.defaults.zipCode}
           defaultCategory={parsed.defaults.category}
           defaultKeyword={parsed.defaults.keyword}

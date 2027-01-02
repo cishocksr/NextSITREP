@@ -327,13 +327,13 @@ def drill():
                 client = session(origin)
                 client("/api/v1/auth/register", dict(user, firstName="Synthetic", lastName="Tester",
                                                      branchOfService="ARMY", zipCode="12345"), 201)
-                saved.append(client(SAVED, dict(externalId="fixture", sourceApi="synthetic",
+                saved.append(client(SAVED, dict(externalId="fixture", sourceApi="VA_FACILITIES",
                                                 name="Fixture", category="HEALTHCARE", notes=secret()), 201))
                 for cookie in client.cookies:
                     CANARIES.append(cookie.value)
             previous = client.cookies
         snapshot = source.snapshot()
-        check(all(len(rows.splitlines()) == 2 for rows in snapshot[:3]), "source counts")
+        check([len(rows.splitlines()) for rows in snapshot[:3]] == [2, 2, 3], "source counts")
         backup = ["backup", "--directory", ".", "--certificate", "recipient.pem"]
         tool(*backup, *source.options("backup", secret()), rejection="psql failed")
         options = source.options("backup", password)

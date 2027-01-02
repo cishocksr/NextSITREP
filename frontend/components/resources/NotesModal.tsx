@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
-import { resourceApi } from "@/lib/api";
+import { ApiError, resourceApi } from "@/lib/api";
 import type { SavedResourceResponse } from "@/lib/types";
 
 interface NotesModalProps {
@@ -19,6 +19,7 @@ export function NotesModal({ resource, onClose, onUpdated }: NotesModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const hintId = useId();
+  const errorId = useId();
   const pointerStartedOutside = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const initialNotes = useRef(resource.notes ?? "");
@@ -75,7 +76,13 @@ export function NotesModal({ resource, onClose, onUpdated }: NotesModalProps) {
       onClose();
     } catch (err) {
       if (mounted.current)
-        setError(err instanceof Error ? err.message : "Failed to save notes.");
+        setError(
+          err instanceof ApiError
+            ? (err.fields.notes ?? err.message)
+            : err instanceof Error
+              ? err.message
+              : "Failed to save notes.",
+        );
     } finally {
       saving.current = false;
       if (mounted.current) setIsSaving(false);
@@ -154,17 +161,20 @@ export function NotesModal({ resource, onClose, onUpdated }: NotesModalProps) {
         {/* Body */}
         <div className="p-6 min-h-0 flex-1 overflow-y-auto flex flex-col gap-4">
           {error && (
-            <Alert
-              variant="error"
-              message={error}
-              onDismiss={() => setError(null)}
-            />
+            <div id={errorId}>
+              <Alert
+                variant="error"
+                message={error}
+                onDismiss={() => setError(null)}
+              />
+            </div>
           )}
           <textarea
             ref={textareaRef}
             value={notes}
             aria-label="Resource notes"
-            aria-describedby={hintId}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={error ? [hintId, errorId].join(" ") : hintId}
             readOnly={isSaving}
             onChange={(e) => {
               if (!saving.current) setNotes(e.target.value);

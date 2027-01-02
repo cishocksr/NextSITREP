@@ -72,8 +72,8 @@ Every detailed finding below includes current evidence, remedy, tests and separa
 | [R17](#r17) | High | Backend authentication lifecycle: Session lifecycle, account recovery and environment claims are incomplete | Open | No | Yes | P1 |
 | [R18](#r18) | High | Privacy/logging/entities: Sensitive logs and generated object strings remain | Open | No | Yes | P1 |
 | [R19](#r19) | High | Privacy/product/API: Privacy contact, retention and account data operations are absent | Open | No | Yes | P1 |
-| [R20](#r20) | Medium | Validation/frontend links: Input bounds, BCrypt byte limit and URL schemes are not aligned | Open | No | Yes | P1 |
-| [R21](#r21) | Medium | Accounts/API errors: Email identity, duplicate races and error contracts remain inconsistent | Open | No | Yes | P1 |
+| [R20](#r20) | Medium | Validation/frontend links: Input bounds, BCrypt compatibility and safe URLs | Partially Fixed | No | Yes | P1 |
+| [R21](#r21) | Medium | Accounts/API errors: Canonical account identity, database conflicts and safe errors | Partially Fixed | No | Yes | P1 |
 | [R22](#r22) | High | Resource data integrity: Provider provenance and capability claims are not verified | Open | No | Yes | P1 |
 | [R23](#r23) | High | Resource reliability/product: Resource freshness/verification/correction is not modeled | Open | No | Yes | P1 |
 | [R24](#r24) | Medium | Provider search/UI: Pagination and unknown-distance semantics mislead results | Open | No | Yes | P1 |
@@ -397,14 +397,16 @@ Development blocker: **No**. Production blocker: **Yes**. Implementation order: 
 
 <a id="r20"></a>
 
-### R20 — Input bounds, BCrypt byte limit and URL schemes are not aligned
+### R20 — Input bounds, BCrypt compatibility and safe URLs
 
-**Medium · Open · Validation/frontend links · Confirmed gap**  
+**Medium · Partially Fixed · Validation/frontend links · Confirmed gap**
 Development blocker: **No**. Production blocker: **Yes**. Implementation order: **P1**.
+
+**2027-01-01 · [T31–T33 local evidence](architecture/T31_T33_IMPLEMENTATION.md) pending owner review.** Schema and JSON limits, UTF-8 BCrypt checks, bounded search and accessible field feedback are implemented. Existing HTTP(S) checks remain. Confirm historical credential compatibility and actual ingress behavior before acceptance. Baseline evidence follows.
 
 **Evidence:** [backend/src/main/java/com/veteransconnect/dto/UserRegistrationRequest.java:26](../backend/src/main/java/com/veteransconnect/dto/UserRegistrationRequest.java#L26); [backend/src/main/java/com/veteransconnect/dto/SaveResourceRequest.java:28](../backend/src/main/java/com/veteransconnect/dto/SaveResourceRequest.java#L28); [frontend/components/resources/ResourceCard.tsx:110](../frontend/components/resources/ResourceCard.tsx#L110); [backend/src/main/java/com/veteransconnect/service/UserServiceImpl.java:88](../backend/src/main/java/com/veteransconnect/service/UserServiceImpl.java#L88).
 
-**Current finding and rationale:** Names/email/password and many saved fields lack database-aligned limits; websites have no http/https allowlist. A fresh isolated probe of the packaged encoder rejects 73 ASCII bytes and 80-byte UTF-8 input even though the DTO has only a minimum. No executable URL-XSS, SQL injection or SSRF was demonstrated.
+**Historical finding and rationale:** Names/email/password and many saved fields lack database-aligned limits; websites have no http/https allowlist. A fresh isolated probe of the packaged encoder rejects 73 ASCII bytes and 80-byte UTF-8 input even though the DTO has only a minimum. No executable URL-XSS, SQL injection or SSRF was demonstrated.
 
 **Recommended remediation:** Validate byte-aware password policy, schema/URL/source/state limits and reasonable body/query budgets at the backend; align frontend field feedback without relying on client checks. Keep notes plain text unless a separately reviewed renderer is needed.
 
@@ -412,14 +414,16 @@ Development blocker: **No**. Production blocker: **Yes**. Implementation order: 
 
 <a id="r21"></a>
 
-### R21 — Email identity, duplicate races and error contracts remain inconsistent
+### R21 — Canonical account identity, database conflicts and safe errors
 
-**Medium · Open · Accounts/API errors · Confirmed gap**  
+**Medium · Partially Fixed · Accounts/API errors · Confirmed gap**
 Development blocker: **No**. Production blocker: **Yes**. Implementation order: **P1**.
+
+**2027-01-01 · [T31–T33 local evidence](architecture/T31_T33_IMPLEMENTATION.md) pending owner review.** Canonical application lookups, collision-blocking Flyway V3, named uniqueness conflict handling and safe frontend decoding are implemented. Disposable PostgreSQL covered migration and concurrent submissions. Verify the target locale and legacy records under owner control before rollout. Registration disclosure belongs to the authentication lifecycle task. Baseline evidence follows.
 
 **Evidence:** [backend/src/main/java/com/veteransconnect/service/UserServiceImpl.java:36](../backend/src/main/java/com/veteransconnect/service/UserServiceImpl.java#L36); [backend/src/main/java/com/veteransconnect/service/SavedResourceServiceImpl.java:37](../backend/src/main/java/com/veteransconnect/service/SavedResourceServiceImpl.java#L37); [backend/src/main/java/com/veteransconnect/exception/GlobalExceptionHandler.java:70](../backend/src/main/java/com/veteransconnect/exception/GlobalExceptionHandler.java#L70); [backend/src/main/java/com/veteransconnect/controller/UserController.java:37](../backend/src/main/java/com/veteransconnect/controller/UserController.java#L37).
 
-**Current finding and rationale:** Persistence/login do not canonicalize email like the limiter. Check-then-insert races rely on DB constraints without deliberate conflict mapping. Filter/controller/validation errors vary, broad exception messages escape, and /users can return object/array with silent filter precedence. Existing unique constraints correctly prevent duplicates.
+**Historical finding and rationale:** Persistence/login do not canonicalize email like the limiter. Check-then-insert races rely on DB constraints without deliberate conflict mapping. Filter/controller/validation errors vary, broad exception messages escape, and /users can return object/array with silent filter precedence. Existing unique constraints correctly prevent duplicates.
 
 **Recommended remediation:** Choose canonical identity/migration policy, translate real constraint races to a consistent safe API contract and retain field errors. Simplify self-query shapes and document filter semantics; use lightweight contracts rather than a large generation framework by default.
 

@@ -10,6 +10,7 @@ import { categoryOptions, searchRadiusOptions } from "@/lib/search-options";
 import type { ResourceCategory, ResourceSearchParams } from "@/lib/types";
 
 interface ResourceFiltersProps {
+  fields?: Record<string, string>;
   defaultZip?: string;
   defaultCategory?: ResourceCategory | "";
   defaultKeyword?: string;
@@ -19,6 +20,7 @@ interface ResourceFiltersProps {
 }
 
 export function ResourceFilters({
+  fields = {},
   defaultZip = "",
   defaultCategory = "",
   defaultKeyword = "",
@@ -77,6 +79,7 @@ export function ResourceFilters({
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5">
         <Input
           label="Zip code"
+          error={fields.zipCode}
           required
           maxLength={5}
           pattern="[0-9]{5}"
@@ -88,6 +91,7 @@ export function ResourceFilters({
 
         <Select
           label="Category"
+          error={fields.category}
           options={categoryOptions}
           placeholder="All categories"
           value={category}
@@ -96,6 +100,8 @@ export function ResourceFilters({
 
         <Input
           label="Keyword"
+          error={fields.keyword}
+          maxLength={100}
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
           placeholder="Facility name or classification"
@@ -103,6 +109,7 @@ export function ResourceFilters({
 
         <Select
           label="Radius"
+          error={fields.radius}
           options={radiusOptions}
           value={radius}
           onChange={(e) => setRadius(e.target.value)}

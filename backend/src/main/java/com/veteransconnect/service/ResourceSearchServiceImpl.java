@@ -6,6 +6,7 @@ import com.veteransconnect.dto.ResourceSearchResult;
 import com.veteransconnect.model.enums.ResourceCategory;
 import com.veteransconnect.repository.SavedResourceRepository;
 import com.veteransconnect.repository.UserRepository;
+import com.veteransconnect.validation.EmailIdentity;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -148,7 +149,7 @@ public class ResourceSearchServiceImpl implements ResourceSearchService {
     }
 
     private Set<String> getSavedExternalIds(String userEmail) {
-        return userRepository.findByEmail(userEmail)
+        return userRepository.findByEmail(EmailIdentity.canonical(userEmail))
                 .map(user -> savedResourceRepository.findByUser(user).stream()
                         .map(saved -> saved.getExternalId())
                         .collect(Collectors.toSet()))

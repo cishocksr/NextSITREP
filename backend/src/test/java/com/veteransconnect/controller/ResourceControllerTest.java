@@ -214,7 +214,7 @@ class ResourceControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(saveRequest)))
                     .andExpect(status().isConflict())
-                    .andExpect(jsonPath("$.message").value("Already saved: VA New York Healthcare"));
+                    .andExpect(jsonPath("$.message").value("Resource already saved"));
         }
     }
 

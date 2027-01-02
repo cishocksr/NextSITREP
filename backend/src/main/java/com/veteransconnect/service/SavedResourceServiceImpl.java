@@ -9,6 +9,7 @@ import com.veteransconnect.model.SavedResource;
 import com.veteransconnect.model.User;
 import com.veteransconnect.repository.SavedResourceRepository;
 import com.veteransconnect.repository.UserRepository;
+import com.veteransconnect.validation.EmailIdentity;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,7 +38,7 @@ public class SavedResourceServiceImpl implements SavedResourceService {
         if (savedResourceRepository.existsByUserAndExternalIdAndSourceApi(
                 user, request.externalId(), request.sourceApi())) {
             throw new ResourceAlreadySavedException(
-                    "You have already saved this resource: " + request.name());
+                    "Resource already saved");
         }
 
         SavedResource savedResource = SavedResource.builder()
@@ -91,9 +92,9 @@ public class SavedResourceServiceImpl implements SavedResourceService {
     }
 
     private User loadUser(String userEmail) {
-        return userRepository.findByEmail(userEmail)
+        return userRepository.findByEmail(EmailIdentity.canonical(userEmail))
                 .orElseThrow(() -> new UserNotFoundException(
-                        "User not found with email: " + userEmail));
+                        "User not found"));
     }
 
     /**
@@ -104,11 +105,11 @@ public class SavedResourceServiceImpl implements SavedResourceService {
 
         SavedResource savedResource = savedResourceRepository.findById(savedResourceId)
                 .orElseThrow(() -> new SavedResourceNotFoundException(
-                        "Saved resource not found: " + savedResourceId));
+                        "Saved resource not found"));
 
         if (!savedResource.getUser().getId().equals(user.getId())) {
             throw new SavedResourceNotFoundException(
-                    "Saved resource not found: " + savedResourceId);
+                    "Saved resource not found");
         }
 
         return savedResource;

@@ -10,4 +10,6 @@ public record UpdateNotesRequest(
         @Size(max = 5000, message = "Notes cannot exceed 5000 characters")
         String notes
 
-) {}
+) {
+    @Override public String toString() { return "UpdateNotesRequest[redacted]"; }
+}

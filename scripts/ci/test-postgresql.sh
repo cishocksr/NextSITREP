@@ -30,7 +30,7 @@ admin_sql -d t11 < ../scripts/database/roles.sql
 # psql hashes each password client-side. Never put the value in SQL or process arguments.
 printf '%s\n%s\n' "$migrator" "$migrator" | admin_sql -d t11 -c '\password nextsitrep_migrator'
 printf '%s\n%s\n' "$runtime" "$runtime" | admin_sql -d t11 -c '\password nextsitrep_runtime'
-for db in t11 t11_upgrade t15_pending t15_invalid; do
+for db in t11 t11_upgrade t31_collision t15_pending t15_invalid; do
     if [[ $db != t11 ]]; then
         docker exec "$container" createdb -U t11_admin "$db"
     fi

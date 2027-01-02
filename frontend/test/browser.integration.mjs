@@ -119,7 +119,7 @@ test(
     const resource = {
       id: "synthetic-1",
       externalId: "facility-1",
-      sourceApi: "VA",
+      sourceApi: "VA_FACILITIES",
       name: `Community ${"LongResourceName".repeat(4)} clinic`,
       description: "Accessible synthetic resource description. ".repeat(4),
       category: "HEALTHCARE",
@@ -524,8 +524,14 @@ test(
           await fill("input[type=password]", "wrong-synthetic-password");
           await activate("form button[type=submit]");
           await waitDom(
-            'document.querySelector("[role=alert]")?.textContent.includes("Synthetic invalid credentials")',
+            'document.querySelector("[role=alert] p")?.textContent === "Invalid email or password"',
             "login rejection",
+          );
+          assert.equal(
+            await evaluate(
+              'document.body.textContent.includes("Synthetic invalid credentials")',
+            ),
+            false,
           );
           assert.equal(await evaluate("location.pathname"), "/login");
           await fill("input[type=password]", "synthetic-password");
@@ -579,8 +585,14 @@ test(
           );
           await activate('[aria-label^="Save Resource:"]');
           await waitDom(
-            'document.querySelector("[role=alert]")?.textContent.includes("Synthetic save unavailable")',
+            'document.querySelector("[role=alert] p:last-child")?.textContent === "Unable to complete request. Please try again."',
             "save failure",
+          );
+          assert.equal(
+            await evaluate(
+              'document.body.textContent.includes("Synthetic save unavailable")',
+            ),
+            false,
           );
           assert.equal(saved.length, 0);
           await activate('[aria-label^="Save Resource:"]');
