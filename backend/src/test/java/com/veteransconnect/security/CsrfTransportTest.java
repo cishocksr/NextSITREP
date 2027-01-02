@@ -38,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @ActiveProfiles("test")
 class CsrfTransportTest {
+    @MockitoBean private com.veteransconnect.security.AccountLinks links;
     @Autowired private MockMvc mvc;
     @MockitoBean private UserService userService;
     @MockitoBean private JwtService jwtService;
@@ -62,7 +63,8 @@ class CsrfTransportTest {
     void loginIssuesSecureHttpOnlyHostOnlySessionCookie() throws Exception {
         var user = org.springframework.security.core.userdetails.User.withUsername("test@example.invalid")
                 .password("unused").roles("VETERAN").build();
-        when(userDetailsService.loadUserByUsername(user.getUsername())).thenReturn(user);
+        when(authenticationManager.authenticate(org.mockito.ArgumentMatchers.any())).thenReturn(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(user, null, user.getAuthorities()));
         when(jwtService.generateToken(user)).thenReturn("synthetic-session");
         when(jwtService.getExpirationMs()).thenReturn(3_600_000L);
         when(userService.getUserByEmail(user.getUsername())).thenReturn(new UserResponse(

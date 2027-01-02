@@ -322,18 +322,32 @@ def drill():
         source.sql((DB / "backup-role.sql").read_text())
         password = secret()
         source.password("backup", password)
+        # No test mailbox in the deployable JAR. Seed legacy fixtures only in this disposable source.
+        for i, user in enumerate(users):
+            encoded = run("htpasswd", "-niBC", "10", "fixture", data=user["password"] + "\n").split(":", 1)[1]
+            check(re.fullmatch(r"\$2[aby]\$10\$[./A-Za-z0-9]{53}", encoded), "invalid synthetic bcrypt")
+            CANARIES.append(encoded)
+            source.sql(f"""
+                INSERT INTO users(id,email,first_name,last_name,branch_of_service,zip_code,password_hash,created_at,updated_at)
+                VALUES(gen_random_uuid(),'fixture{i}@example.test','Synthetic','Tester','ARMY','12345','{encoded}',now(),now())
+            """)
         with application(source) as origin:
             for i, user in enumerate(users):
                 client = session(origin)
-                client("/api/v1/auth/register", dict(user, firstName="Synthetic", lastName="Tester",
-                                                     branchOfService="ARMY", zipCode="12345"), 201)
+                try:
+                    client("/api/v1/auth/registration-email", dict(email=user["email"]))
+                except HTTPError as error:
+                    check(error.code == 503, "missing transport must fail closed")
+                else:
+                    raise RuntimeError("packaged app accepted fake delivery")
+                client("/api/v1/auth/login", user)
                 saved.append(client(SAVED, dict(externalId="fixture", sourceApi="VA_FACILITIES",
                                                 name="Fixture", category="HEALTHCARE", notes=secret()), 201))
                 for cookie in client.cookies:
                     CANARIES.append(cookie.value)
             previous = client.cookies
         snapshot = source.snapshot()
-        check([len(rows.splitlines()) for rows in snapshot[:3]] == [2, 2, 3], "source counts")
+        check([len(rows.splitlines()) for rows in snapshot[:3]] == [2, 2, 4], "source counts")
         backup = ["backup", "--directory", ".", "--certificate", "recipient.pem"]
         tool(*backup, *source.options("backup", secret()), rejection="psql failed")
         options = source.options("backup", password)

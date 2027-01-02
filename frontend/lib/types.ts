@@ -16,6 +16,7 @@ export const BRANCH_LABELS: Record<BranchOfService, string> = {
 };
 
 export interface UserRegistrationRequest {
+  token: string;
   firstName: string;
   lastName: string;
   email: string;

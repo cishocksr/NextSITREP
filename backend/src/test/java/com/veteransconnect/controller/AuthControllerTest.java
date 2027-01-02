@@ -56,6 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class AuthControllerTest {
 
+    @MockitoBean private com.veteransconnect.security.AccountLinks links;
     @Autowired
     private MockMvc mockMvc;
 
@@ -132,13 +133,10 @@ class AuthControllerTest {
         @Test
         @DisplayName("Should return 201 Created with session cookie on successful registration")
         void shouldReturn201OnSuccess() throws Exception {
-            // Given — wire up all the mocks the controller will call
-            when(userDetailsService.loadUserByUsername("veteran@example.com"))
-                    .thenReturn(mockUserDetails);
-            when(jwtService.generateToken(any(UserDetails.class))).thenReturn("mock.jwt.token");
+            when(jwtService.generateRegistrationToken(testUserResponse.email(), 7L)).thenReturn("mock.jwt.token");
             when(jwtService.getExpirationMs()).thenReturn(86400000L);
             when(userService.registerUser(any(UserRegistrationRequest.class)))
-                    .thenReturn(testUserResponse);
+                    .thenReturn(new UserService.Registration(testUserResponse, 7L));
 
             // When & Then
             mockMvc.perform(post("/api/v1/auth/register")
@@ -300,7 +298,7 @@ class AuthControllerTest {
             when(userService.getUserByEmail("veteran@example.com"))
                     .thenReturn(testUserResponse);
 
-            mockMvc.perform(get("/api/v1/auth/me")
+            mockMvc.perform(get("/api/v1/auth/me").requestAttr("sessionExpiresAt", System.currentTimeMillis() + 60000)
                             .principal(() -> "veteran@example.com"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.email").value("veteran@example.com"))

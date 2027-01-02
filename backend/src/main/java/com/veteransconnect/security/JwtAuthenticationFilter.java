@@ -30,6 +30,10 @@ import java.util.Set;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final Set<String> PUBLIC_AUTH_PATHS = Set.of(
+            "/api/v1/auth/registration-email",
+            "/api/v1/auth/forgot-password",
+            "/api/v1/auth/verify-email",
+            "/api/v1/auth/reset-password",
             "/api/v1/auth/register",
             "/api/v1/auth/login",
             "/api/v1/auth/logout",
@@ -76,7 +80,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                             );
 
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    request.setAttribute("sessionExpiresAt", jwtService.sessionClaims(jwt).getExpiration().getTime());
                     SecurityContextHolder.getContext().setAuthentication(authToken);
+                } else {
+                    throw new JwtException("Invalid session");
                 }
             }
         } catch (JwtException | IllegalArgumentException | UsernameNotFoundException ex) {

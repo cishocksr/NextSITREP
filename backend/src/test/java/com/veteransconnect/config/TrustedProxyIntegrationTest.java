@@ -52,6 +52,7 @@ class TrustedProxyIntegrationTest {
     @Import({SecurityConfig.class, TrustedProxyConfiguration.class, JwtAuthenticationFilter.class,
             AuthController.class, Probe.class})
     static class ProbeApplication {
+        @Bean com.veteransconnect.security.AccountLinks links() { return mock(com.veteransconnect.security.AccountLinks.class); }
         @Bean JwtService jwtService() { return mock(JwtService.class); }
         @Bean UserDetailsService userDetailsService() { return mock(UserDetailsService.class); }
         @Bean UserService userService() { return mock(UserService.class); }

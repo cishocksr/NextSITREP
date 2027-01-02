@@ -81,7 +81,11 @@ class UserServiceTest {
         when(userRepository.saveAndFlush(any(User.class))).thenReturn(validUser);
 
         // When
-        UserResponse response = userService.registerUser(validRequest);
+        validUser.setSessionVersion(7);
+        var registration = userService.registerUser(validRequest);
+        validUser.setSessionVersion(8);
+        assertThat(registration.sessionVersion()).isEqualTo(7);
+        UserResponse response = registration.user();
 
         // Then
         assertThat(response).isNotNull();

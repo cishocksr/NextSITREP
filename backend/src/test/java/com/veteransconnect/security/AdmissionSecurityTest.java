@@ -43,6 +43,39 @@ class AdmissionSecurityTest {
     @Autowired PasswordEncoder encoder;
     @MockitoBean ResourceSearchService search;
 
+    @Test
+    void publicResponsesDoNotDiscloseEligibilityAndDeliveryIsBoundedAcrossPeers() throws Exception {
+        var account = user("delivery@example.test");
+        account.setEmailVerified(true);
+        users.saveAndFlush(account);
+        int peer = 110;
+        for (String address : new String[]{account.getEmail(), "absent@example.test"}) {
+            String body = "{\"email\":\"" + address + "\"}";
+            for (String path : new String[]{"registration-email", "forgot-password", "registration-email"}) {
+                mvc.perform(mutation(post("/api/v1/auth/" + path), peer++).content(body))
+                        .andExpect(status().isAccepted()).andExpect(content().string(""))
+                        .andExpect(cookie().doesNotExist("vc_session"));
+            }
+            limited(mvc.perform(mutation(post("/api/v1/auth/forgot-password"), peer++)
+                    .content(body.replace(address, address.toUpperCase(java.util.Locale.ROOT)))), "900");
+        }
+    }
+
+    @Test
+    void disablementBlocksIssuedTokensAndPasswordAuthentication() throws Exception {
+        String email = "disabled@example.test";
+        String issued = token(email);
+        var account = users.findByEmail(email).orElseThrow();
+        account.setDisabled(true);
+        account.setPasswordHash(encoder.encode("synthetic password"));
+        users.saveAndFlush(account);
+        mvc.perform(from(get("/api/v1/auth/me"), 125).header(HttpHeaders.AUTHORIZATION, "Bearer " + issued))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(mutation(post("/api/v1/auth/login"), 126)
+                .content("{\"email\":\"disabled@example.test\",\"password\":\"synthetic password\"}"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.message").value("Invalid email or password"));
+    }
+
     private String token(String email) {
         users.saveAndFlush(user(email));
         return jwt.generateToken(identities.loadUserByUsername(email));
@@ -143,15 +176,15 @@ class AdmissionSecurityTest {
     }
 
     @Test
-    void duplicateRegistrationIsGenericAndRejectionsNeverIssueSessions() throws Exception {
+    void unverifiedRegistrationIsGenericAndRejectionsNeverIssueSessions() throws Exception {
         users.saveAndFlush(user("existing@example.test"));
         String body = """
                 {"email":"existing@example.test","password":"password-marker","firstName":"Test",
                  "lastName":"Synthetic","branchOfService":"ARMY","zipCode":"12345"}
                 """;
         mvc.perform(mutation(post("/api/v1/auth/register"), 20).content(body))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value("Unable to complete registration. Check your details or sign in."))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid or expired link"))
                 .andExpect(cookie().doesNotExist("vc_session"));
         limited(mvc.perform(mutation(post("/api/v1/auth/register"), 21).content(body)), "61");
     }

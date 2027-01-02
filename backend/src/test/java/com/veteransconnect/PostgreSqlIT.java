@@ -31,6 +31,8 @@ import static org.assertj.core.api.Assertions.*;
 
 /** Run via scripts/ci/test-postgresql.sh. This phase receives only runtime credentials. */
 class PostgreSqlIT {
+    private static final String REGISTER = "/api/v1/auth/registration-email";
+    private static final String RESET = "/api/v1/auth/reset-password";
     private static final String SAVED = "/api/v1/resources/saved";
     private static final String ALICE = "alice@example.test";
     private static final String BOB = "bob@example.test";
@@ -107,6 +109,9 @@ class PostgreSqlIT {
                 "create schema denied", "alter table users add column denied int",
                 "create role denied", "create database denied", "set role nextsitrep_migrator",
                 "set role t11_admin", "truncate saved_resources",
+                "select public.set_account_disabled(gen_random_uuid(),0,true)",
+                "update users set session_version=0 where false", "update users set disabled=false where false",
+                "update users set email_verified=true where false",
                 "update users set password_hash='denied' where false", "delete from users where false",
                 "update saved_resources set user_id=null where false",
                 "update flyway_schema_history set checksum=0 where false",
@@ -126,13 +131,14 @@ class PostgreSqlIT {
         flyway.validate();
         assertThat(flyway.info().pending()).isEmpty();
         assertThat(jdbc.queryForList("select version from flyway_schema_history where success order by installed_rank",
-                String.class)).containsExactly("1", "2", "3");
+                String.class)).containsExactly("1", "2", "3", "4");
     }
 
     @Test
     void authenticatePersistRestartAndDelete() throws Exception {
         var jdbc = runtimeDatabase();
         SavedResourceResponse updated;
+        java.net.HttpCookie copied;
         try (var app = start("t11")) {
             verifyApplicationDatabase(app);
             try (var alice = new Session(app); var bob = new Session(app)) {
@@ -161,11 +167,17 @@ class PostgreSqlIT {
                 verifyRollbackAndConstraints(app, updated);
                 assertThat(alice.list()).containsExactly(updated);
                 bob.write("POST", SAVED, input, 201);
+                copied = alice.cookies.getCookieStore().getCookies().stream()
+                        .filter(c -> c.getName().equals("vc_session")).findFirst().orElseThrow();
+                alice.send("POST", "/api/v1/auth/logout", null, 204);
+                bob.list();
             }
         }
         assertThat(jdbc.queryForObject("select count(*) from saved_resources", Integer.class)).isEqualTo(2);
         try (var restarted = start("t11"); var alice = new Session(restarted); var bob = new Session(restarted)) {
             verifyApplicationDatabase(restarted);
+            alice.cookies.getCookieStore().add(URI.create(alice.origin), copied);
+            alice.send("GET", SAVED, null, 401);
             alice.login("ALICE@EXAMPLE.TEST");
             bob.login(BOB);
             assertThat(alice.list()).containsExactly(updated);
@@ -173,6 +185,22 @@ class PostgreSqlIT {
             assertThat(alice.list()).isEmpty();
             assertThat(bob.list()).hasSize(1);
             assertThat(bob.list()[0].notes()).isEqualTo("Original notes");
+            bob.send("POST", "/api/v1/auth/forgot-password", Map.of("email", BOB), 202);
+            String proof = bob.mail.take(BOB, com.veteransconnect.security.AccountLinks.Purpose.RESET);
+            var reset = Map.of("token", proof, "password", "replacement-synthetic");
+            bob.list();
+            try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                var barrier = new java.util.concurrent.CyclicBarrier(2);
+                var a = pool.submit(() -> { barrier.await(); return alice.writeStatus(RESET, reset); });
+                var b = pool.submit(() -> { barrier.await(); return bob.writeStatus(RESET, reset); });
+                assertThat(java.util.List.of(a.get(), b.get())).containsExactlyInAnyOrder(204, 400);
+            }
+            bob.send("GET", SAVED, null, 401);
+            bob.send("POST", RESET, reset, 400);
+            bob.send("POST", "/api/v1/auth/login", Map.of("email", BOB, "password", Session.PASSWORD), 401);
+            bob.send("POST", "/api/v1/auth/login", Map.of("email", BOB, "password", "replacement-synthetic"), 200);
+            assertThat(bob.list()).hasSize(1);
+            assertThat(alice.list()).isEmpty();
         }
         assertThat(jdbc.queryForObject("select count(*) from saved_resources where id=?", Integer.class, updated.id()))
                 .isZero();
@@ -216,9 +244,11 @@ class PostgreSqlIT {
         try (var first = new Session(app); var second = new Session(app);
              var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
             String email = "race@example.test";
+            String proofA = first.proof(email);
+            String proofB = second.proof(email);
             var start = new java.util.concurrent.CyclicBarrier(2);
-            var a = pool.submit(() -> { start.await(); return first.registrationStatus(email); });
-            var b = pool.submit(() -> { start.await(); return second.registrationStatus(" RACE@example.test "); });
+            var a = pool.submit(() -> { start.await(); return first.registrationStatus(email, proofA); });
+            var b = pool.submit(() -> { start.await(); return second.registrationStatus(" RACE@example.test ", proofB); });
             assertThat(java.util.List.of(a.get(), b.get())).containsExactlyInAnyOrder(201, 409);
             assertThat(jdbc.queryForObject("select count(*) from users where email=?", Integer.class, email)).isOne();
             first.login(email);
@@ -240,13 +270,22 @@ class PostgreSqlIT {
         private final String origin;
         private static final String PASSWORD = "T11-synthetic-passphrase";
 
+        private final TestMailbox mail;
+
         Session(ConfigurableApplicationContext app) {
+            mail = app.getBean(TestMailbox.class);
             json = app.getBean(ObjectMapper.class);
             origin = "http://127.0.0.1:" + app.getEnvironment().getRequiredProperty("local.server.port");
         }
 
+        String proof(String email) throws Exception {
+            send("POST", REGISTER, Map.of("email", email), 202);
+            return mail.take(com.veteransconnect.validation.EmailIdentity.canonical(email),
+                    com.veteransconnect.security.AccountLinks.Purpose.REGISTER);
+        }
+
         void register(String email) throws Exception {
-            send("POST", "/api/v1/auth/register", Map.of("email", email, "password", PASSWORD,
+            send("POST", "/api/v1/auth/register", Map.of("token", proof(email), "email", email, "password", PASSWORD,
                     "firstName", "Synthetic", "lastName", "Tester", "branchOfService", "ARMY", "zipCode", "12345"), 201);
         }
 
@@ -263,8 +302,8 @@ class PostgreSqlIT {
             return expected == 200 || expected == 201 ? json.readValue(response, SavedResourceResponse.class) : null;
         }
 
-        int registrationStatus(String email) throws Exception {
-            return writeStatus("/api/v1/auth/register", Map.of("email", email, "password", PASSWORD,
+        int registrationStatus(String email, String token) throws Exception {
+            return writeStatus("/api/v1/auth/register", Map.of("token", token, "email", email, "password", PASSWORD,
                     "firstName", "Synthetic", "lastName", "Tester", "branchOfService", "ARMY", "zipCode", "12345"));
         }
 

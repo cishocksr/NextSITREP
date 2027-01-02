@@ -95,6 +95,12 @@ export function LoginForm() {
         Sign In
       </Button>
 
+      <Link
+        href="/forgot-password"
+        className="text-center text-sm font-medium text-blue-700 underline"
+      >
+        Forgot your password?
+      </Link>
       <p className="text-center text-sm text-slate-600">
         Don&apos;t have an account?{" "}
         <Link

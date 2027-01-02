@@ -12,6 +12,8 @@ import java.util.function.LongSupplier;
 /** Count validated attempts before lookup, regardless of whether the submitted identity exists. */
 @Service
 public class AuthRateLimiter {
+    private final AdmissionWindow delivery = new AdmissionWindow("delivery",
+            new AdmissionWindow.Limits(240, 10, 3, 1, 1), 900000, () -> System.nanoTime() / 1_000_000);
     private final AdmissionWindow login;
     private final AdmissionWindow register;
 
@@ -40,6 +42,7 @@ public class AuthRateLimiter {
         AdmissionWindow window = switch (endpoint) {
             case "login" -> login;
             case "register" -> register;
+            case "delivery" -> delivery;
             default -> throw new IllegalArgumentException("Unknown authentication operation");
         };
         try {

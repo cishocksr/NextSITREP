@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EmailRequest, LinkAction } from "@/components/auth/AccountAccess";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { RegisterForm } from "@/components/auth/RegisterForm";
 import { Navbar } from "@/components/layout/Navbar";
@@ -13,7 +14,7 @@ import { Input } from "@/components/ui/Input";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { Select } from "@/components/ui/Select";
 import { useAuth } from "@/context/AuthContext";
-import { ApiError } from "@/lib/api";
+import { ApiError, authApi } from "@/lib/api";
 import { savedResource } from "@/test/resource-fixtures";
 
 vi.mock("@/context/AuthContext", () => ({ useAuth: vi.fn() }));
@@ -255,7 +256,7 @@ describe("accessible workflows", () => {
   });
 
   it("focuses and describes a mismatched confirmation before calling registration", async () => {
-    render(<RegisterForm />);
+    render(<RegisterForm email="test@example.test" token={"a".repeat(43)} />);
     fireEvent.change(screen.getByLabelText("Branch of service"), {
       target: { value: "ARMY" },
     });
@@ -281,3 +282,53 @@ describe("accessible workflows", () => {
     );
   });
 });
+
+it("scrubs the fragment and requires explicit confirmation before password reset", async () => {
+  const reset = vi.spyOn(authApi, "reset").mockResolvedValueOnce(undefined);
+  window.history.replaceState(
+    null,
+    "",
+    "/reset-password#".concat("b".repeat(43)),
+  );
+  render(<LinkAction reset />);
+  expect(window.location.hash).toBe("");
+  expect(reset).not.toHaveBeenCalled();
+  for (const label of ["New password", "Confirm new password"])
+    fireEvent.change(screen.getByLabelText(label), {
+      target: { value: "synthetic pass" },
+    });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Change password" }),
+  );
+  expect(reset).toHaveBeenCalledTimes(1);
+  expect(await screen.findByRole("link", { name: "Sign in" })).toHaveAttribute(
+    "href",
+    "/login",
+  );
+  reset.mockRestore();
+});
+it("shows recovery guidance for a missing proof without attempting consumption", () => {
+  window.history.replaceState(null, "", "/reset-password");
+  render(<LinkAction reset />);
+  expect(screen.getByRole("alert")).toHaveTextContent("invalid or expired");
+  expect(screen.getByRole("link")).toHaveAttribute("href", "/forgot-password");
+});
+it.each([true, false])(
+  "requests only an address and gives generic guidance, reset=%s",
+  async (reset) => {
+    const send = vi
+      .spyOn(authApi, "requestLink")
+      .mockResolvedValueOnce(undefined);
+    render(<EmailRequest reset={reset} />);
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "pat@example.test" },
+    });
+    await userEvent.click(screen.getByRole("button"));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "If this address is eligible",
+    );
+    expect(send).toHaveBeenCalledWith("pat@example.test", reset);
+    send.mockRestore();
+  },
+);

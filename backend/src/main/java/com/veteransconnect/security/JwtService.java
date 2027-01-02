@@ -38,9 +38,26 @@ public class JwtService {
     private final JwtParser parser;
     private final long jwtExpiration;
 
+    private final String issuer;
+    private final java.time.Clock clock;
+
+    public JwtService(String secret, long lifetime) {
+        this(secret, lifetime, "test", java.time.Clock.systemUTC());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public JwtService(
             @Value("${jwt.secret:}") String secretKey,
-            @Value("${jwt.expiration}") long jwtExpiration) {
+            @Value("${jwt.expiration}") long jwtExpiration,
+            org.springframework.core.env.Environment environment) {
+        this(secretKey, jwtExpiration, java.util.Arrays.stream(environment.getActiveProfiles())
+                .filter(java.util.Set.of("local", "test", "aws-dev", "prod")::contains)
+                .findFirst().orElse("unconfigured"), java.time.Clock.systemUTC());
+    }
+
+    JwtService(String secretKey, long jwtExpiration, String environment, java.time.Clock clock) {
+        this.clock = clock;
+        issuer = "nextsitrep:" + environment;
         this.signingKey = validateSigningKey(secretKey);
         this.jwtExpiration = jwtExpiration;
         // Match the algorithm previously selected by signWith(signingKey) for this key.
@@ -54,7 +71,8 @@ public class JwtService {
         this.headerPrefix = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(header.getBytes(StandardCharsets.US_ASCII)) + ".";
 
-        var builder = Jwts.parser().verifyWith(signingKey);
+        var builder = Jwts.parser().verifyWith(signingKey)
+                .clock(() -> Date.from(clock.instant())).requireIssuer(issuer).requireAudience(issuer + ":api");
         var signatures = builder.sig();
         Jwts.SIG.get().values().stream()
                 .filter(candidate -> !candidate.getId().equals(algorithm.getId()))
@@ -67,11 +85,22 @@ public class JwtService {
     }
 
     public String generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
+        return sign(extraClaims, userDetails.getUsername(), version(userDetails));
+    }
+
+    public String generateRegistrationToken(String email, long creationVersion) {
+        return sign(Map.of(), email, creationVersion);
+    }
+
+    private String sign(Map<String, Object> extraClaims, String email, long sessionVersion) {
+        long now = clock.millis();
         return Jwts.builder()
                 .claims(extraClaims)
-                .subject(userDetails.getUsername())
-                .issuedAt(new Date(System.currentTimeMillis()))
-                .expiration(new Date(System.currentTimeMillis() + jwtExpiration))
+                .subject(email)
+                .issuer(issuer).audience().add(issuer + ":api").and()
+                .claim("sv", sessionVersion)
+                .issuedAt(new Date(now))
+                .expiration(new Date(now + jwtExpiration))
                 .signWith(signingKey, algorithm)
                 .compact();
     }
@@ -85,8 +114,10 @@ public class JwtService {
     }
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
-        final String username = extractUsername(token);
-        return username.equals(userDetails.getUsername()) && !isTokenExpired(token);
+        Claims claims = extractAllClaims(token);
+        return claims.getSubject().equals(userDetails.getUsername()) && userDetails.isEnabled()
+                && claims.get("sv", Long.class) == version(userDetails)
+                && claims.getExpiration().getTime() > clock.millis();
     }
 
     private <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
@@ -97,7 +128,8 @@ public class JwtService {
     private Claims extractAllClaims(String token) {
         requireSessionFormat(token);
         Claims claims = parser.parseSignedClaims(token).getPayload();
-        if (claims.getSubject() == null || claims.getSubject().isBlank() || claims.getExpiration() == null) {
+        if (claims.getSubject() == null || claims.getSubject().isBlank() || claims.getExpiration() == null
+                || claims.get("sv", Long.class) == null) {
             throw new MalformedJwtException("Missing session claims");
         }
         return claims;
@@ -134,12 +166,16 @@ public class JwtService {
         return bytes.length;
     }
 
-    private boolean isTokenExpired(String token) {
-        return extractExpiration(token).before(new Date());
+    private static long version(UserDetails principal) {
+        return principal instanceof SessionPrincipal session ? session.version() : 0L;
     }
 
-    private Date extractExpiration(String token) {
-        return extractClaim(token, Claims::getExpiration);
+    public long remainingMs(String token) {
+        return Math.max(0, extractAllClaims(token).getExpiration().getTime() - clock.millis());
+    }
+
+    public Claims sessionClaims(String token) {
+        return extractAllClaims(token);
     }
 
     /** Reused by startup preflight before database or web-server initialization. */

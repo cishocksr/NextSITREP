@@ -39,6 +39,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const deadlineRef = useRef<number | null>(null);
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [expired, setExpired] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -49,6 +52,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logoutUnconfirmedRef = useRef(false);
   const userIdRef = useRef<string | null>(null);
   const setSessionUser = useCallback((auth: AuthResponse | null) => {
+    deadlineRef.current = auth ? Date.now() + auth.expiresIn : null;
+    setDeadline(deadlineRef.current);
+    if (auth) setExpired(false);
     const nextId = auth?.userId ?? null;
     if (userIdRef.current !== nextId) invalidateSessionRequests();
     userIdRef.current = nextId;
@@ -76,6 +82,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSessionIssue(null);
     } catch (error) {
       if (!mountedRef.current || version !== versionRef.current) return;
+      if (
+        userIdRef.current &&
+        error instanceof ApiError &&
+        error.status === 401
+      )
+        setExpired(true);
       setSessionUser(null);
       if (error instanceof ApiError && error.status === 401) {
         setSessionIssue(null);
@@ -97,6 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     versionRef.current += 1;
     invalidateSessionRequests();
     clearAuth();
+    setExpired(true);
     setSessionUser(null);
     setIsLoading(false);
     setSessionIssue(null);
@@ -123,9 +136,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("focus", onFocus);
     window.addEventListener("storage", onStorage);
     document.addEventListener("visibilitychange", onVisibility);
-    // /me currently reports configured lifetime, not remaining JWT lifetime.
-    // Reverify the cookie instead of extending a guessed local expiry on reload.
-    const timer = setInterval(onVisibility, 60_000);
+    const timer = setInterval(() => {
+      if (deadlineRef.current === null || Date.now() < deadlineRef.current)
+        onVisibility();
+    }, 60_000);
     return () => {
       mountedRef.current = false;
       versionRef.current += 1;
@@ -136,6 +150,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearInterval(timer);
     };
   }, [handleUnauthorized, refreshSession, setSessionUser]);
+
+  useEffect(() => {
+    if (deadline === null) return;
+    const timer = setTimeout(
+      () => {
+        if (
+          deadlineRef.current !== deadline ||
+          pendingRef.current ||
+          logoutUnconfirmedRef.current
+        )
+          return;
+        setSessionUser(null);
+        setExpired(true);
+        void refreshSession();
+      },
+      Math.min(2147483647, Math.max(0, deadline - Date.now())),
+    );
+    return () => clearTimeout(timer);
+  }, [deadline, refreshSession, setSessionUser]);
 
   const authenticate = useCallback(
     async (operation: () => Promise<AuthResponse>) => {
@@ -229,6 +262,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         logout,
       }}
     >
+      {expired && !user && (
+        <output className="block mx-auto max-w-7xl px-4 py-3">
+          Your session ended. Please sign in again.
+        </output>
+      )}
       {children}
     </AuthContext.Provider>
   );

@@ -12,7 +12,7 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   const { origin, indexing } = siteSettings();
   const privatePage =
-    /^\/(login|register|dashboard|resources|saved)(\/|$)/.test(
+    /^\/(login|register|verify-email|reset-password|forgot-password|dashboard|resources|saved)(\/|$)/.test(
       request.nextUrl.pathname,
     ) &&
     !PUBLIC_GUIDE_PATHS.includes(request.nextUrl.pathname.replace(/\/$/, ""));
@@ -79,6 +79,8 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", policy);
   response.headers.set("Cache-Control", "private, no-store");
+  if (["/verify-email", "/reset-password"].includes(request.nextUrl.pathname))
+    response.headers.set("Referrer-Policy", "no-referrer");
   if (noIndex) response.headers.set("X-Robots-Tag", "noindex, follow");
   if (httpsDeployment) {
     response.headers.set("Strict-Transport-Security", "max-age=31536000");

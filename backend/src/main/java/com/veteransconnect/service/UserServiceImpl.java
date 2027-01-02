@@ -29,7 +29,7 @@ public class UserServiceImpl implements UserService {
     private final PasswordEncoder passwordEncoder;
 
     @Override
-    public UserResponse registerUser(UserRegistrationRequest request) {
+    public Registration registerUser(UserRegistrationRequest request) {
         if (request.branchOfService() == null) {
             throw new IllegalArgumentException("Invalid branch of service");
         }
@@ -41,7 +41,7 @@ public class UserServiceImpl implements UserService {
         }
 
         User savedUser = userRepository.saveAndFlush(user);
-        return mapToResponse(savedUser);
+        return new Registration(mapToResponse(savedUser), savedUser.getSessionVersion());
     }
 
     @Override
@@ -83,6 +83,7 @@ public class UserServiceImpl implements UserService {
     private User mapToEntity(UserRegistrationRequest request) {
         return User.builder()
                 .email(request.email())
+                .emailVerified(true)
                 .firstName(request.firstName())
                 .lastName(request.lastName())
                 .branchOfService(request.branchOfService())

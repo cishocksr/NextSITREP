@@ -59,6 +59,7 @@ function AuthHarness() {
         type="button"
         onClick={() =>
           register({
+            token: "a".repeat(43),
             firstName: "Pat",
             lastName: "Taylor",
             email: "pat@example.com",
@@ -375,4 +376,31 @@ it("invalidates the old account's requests when focus discovers a new identity w
   });
   await screen.findByText("Alex");
   expect(invalidateSessionRequests).toHaveBeenCalledTimes(before + 1);
+});
+
+it("clears a restored session at its remaining deadline before the periodic check", async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(authApi.me)
+      .mockResolvedValueOnce({ ...authResponse, expiresIn: 1750 })
+      .mockRejectedValueOnce(new ApiError("Expired", 401));
+    await act(async () => {
+      render(
+        <AuthProvider>
+          <AuthHarness />
+        </AuthProvider>,
+      );
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1749);
+    });
+    expect(screen.getByTestId("auth-state")).toHaveTextContent("signed-in");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByTestId("auth-state")).toHaveTextContent("signed-out");
+    expect(screen.getByRole("status")).toHaveTextContent("Your session ended");
+  } finally {
+    vi.useRealTimers();
+  }
 });
