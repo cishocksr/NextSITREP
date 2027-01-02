@@ -112,8 +112,30 @@ describe("same-origin API and CSRF transport", () => {
 
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       "/api/v1/resources/search?zipCode=12345&keyword=health+%26+care&radius=25",
-      expect.objectContaining({ credentials: "include" }),
+      expect.objectContaining({
+        credentials: "include",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      }),
     );
+  });
+
+  it.each([400, 429, 503])("sanitizes search failures (%i)", async (status) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({ message: "query-marker 12345" }, { status }),
+    );
+    await expect(
+      resourceApi.search({ zipCode: "12345" }),
+    ).rejects.toMatchObject({
+      status,
+      message: expect.stringMatching(
+        status === 429
+          ? /wait a minute/
+          : status === 400
+            ? /filters/
+            : /unavailable/,
+      ),
+    });
   });
 
   it.each([

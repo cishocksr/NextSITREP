@@ -39,7 +39,12 @@ class StartupConfigurationValidatorTest {
         settings.put("JWT_SECRET", Base64.getEncoder().encodeToString(key));
         settings.put("SPRING_DATASOURCE_URL", "jdbc:postgresql://database.internal:5432/nextsitrep?sslmode=verify-full&sslrootcert=/run/test/ca.crt");
         settings.put("SPRING_DATASOURCE_USERNAME", "nextsitrep_runtime");
-        settings.put("VA_API_KEY", "synthetic");
+        if ("prod".equals(profile)) {
+            settings.put("VA_API_BASE_URL", "https://api.va.gov");
+            settings.put("VA_PRODUCTION_KEY", "synthetic-production-fixture");
+        } else {
+            settings.put("VA_API_KEY", "synthetic");
+        }
         settings.put("SPRING_DATASOURCE_PASSWORD", "synthetic-password-for-config-tests");
         settings.put("CORS_ALLOWED_ORIGINS", "https://app.example.test");
         settings.put("TRUSTED_PROXY_IPS", "127.0.0.1,::1");
@@ -84,7 +89,7 @@ class StartupConfigurationValidatorTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"JWT_SECRET", "SPRING_DATASOURCE_URL", "SPRING_DATASOURCE_USERNAME",
-            "SPRING_DATASOURCE_PASSWORD", "CORS_ALLOWED_ORIGINS", "VA_API_KEY"})
+            "SPRING_DATASOURCE_PASSWORD", "CORS_ALLOWED_ORIGINS", "VA_PRODUCTION_KEY"})
     void requiredDeploymentSettingsCannotBeMissingOrBlank(String name) {
         for (String value : new String[]{null, "", " "}) {
             var settings = validSettings("prod");
@@ -279,5 +284,72 @@ class StartupConfigurationValidatorTest {
         var settings = validSettings("aws-dev");
         settings.put(key, "rejected-sentinel");
         assertThat(fails(settings, key + " must not be supplied").getMessage()).doesNotContain("rejected-sentinel");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"http://api.va.gov", "https://sandbox-api.va.gov", "https://api.va.gov:8443",
+            "https://api.va.gov.evil.test", "https://api.va.gov@evil.test", "https://api.va.gov/path",
+            "https://api.va.gov?marker", "https://api.va.gov#marker", "http://127.0.0.1:8000"})
+    void productionPinsExactVaOrigin(String origin) {
+        var settings = validSettings("prod");
+        settings.put("VA_API_BASE_URL", origin);
+        assertThat(fails(settings, "VA_API_BASE_URL")).hasMessageNotContaining(origin).hasNoCause();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "your_va_api_key_here", "your-va-api-key-here", "stub-only", "bad\nmarker"})
+    void deployedKeysRejectPlaceholdersAndInvalidHeaderValues(String key) {
+        for (String profile : new String[]{"prod", "aws-dev"}) {
+            var settings = validSettings(profile);
+            String name = profile.equals("prod") ? "VA_PRODUCTION_KEY" : "VA_API_KEY";
+            settings.put(name, key);
+            assertThat(fails(settings, name)).hasMessageNotContaining("marker").hasNoCause();
+            settings.remove(name);
+            fails(settings, name);
+        }
+    }
+
+    @Test
+    void credentialsAndOriginsCannotCrossProfiles() {
+        var prod = validSettings("prod");
+        prod.put("VA_API_KEY", "sandbox-marker");
+        fails(prod, "Remove the sandbox");
+        prod.remove("VA_PRODUCTION_KEY");
+        fails(prod, "VA_PRODUCTION_KEY is required");
+        var dev = validSettings("aws-dev");
+        dev.put("VA_API_BASE_URL", "https://api.va.gov");
+        fails(dev, "VA_API_BASE_URL");
+        dev.remove("VA_API_BASE_URL");
+        dev.put("VA_PRODUCTION_KEY", "production-marker");
+        fails(dev, "restricted to production");
+    }
+
+    @Test
+    void loopbackRequiresLocalSyntheticKeyAndGeocoderRemainsSwitchable() {
+        var settings = validSettings("local");
+        settings.put("VA_API_BASE_URL", "http://127.0.0.1:8082");
+        settings.put("GEOCODING_BASE_URL", "http://127.0.0.1:8083");
+        fails(settings, "VA_API_BASE_URL");
+        settings.put("VA_API_KEY", "stub-only");
+        try (var context = start(settings)) {
+            assertThat(ProviderSettings.vaKey(context.getEnvironment())).isEqualTo("stub-only");
+        }
+        var dev = validSettings("aws-dev");
+        dev.put("GEOCODING_BASE_URL", "https://geo.example.test");
+        try (var context = start(dev)) {
+            assertThat(context.getEnvironment().getProperty("geocoding.nominatim.base-url"))
+                    .isEqualTo("https://geo.example.test");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GEOCODING_BASE_URL,http://geo.example.test", "GEOCODING_BASE_URL,https://marker@geo.example.test",
+            "GEOCODING_BASE_URL,https://geo.example.test?q=marker", "GEOCODING_BASE_URL,https://geo.example.test/path",
+            "GEOCODING_BASE_URL,https://[marker", "GEOCODING_USER_AGENT,Java/21",
+            "GEOCODING_USER_AGENT,NextSITREP/1.0 (+https://marker@host.test)", "GEOCODING_CACHE_ENABLED,false"})
+    void geocodingValidationDoesNotEchoRejectedValues(String name, String value) {
+        var settings = validSettings("aws-dev");
+        settings.put(name, value);
+        assertThat(fails(settings, "values redacted")).hasMessageNotContaining("marker").hasNoCause();
     }
 }

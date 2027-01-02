@@ -28,7 +28,9 @@ import java.util.function.Supplier;
 @Slf4j
 public final class ProviderGate<K, V> {
     private record Entry<T>(T value, long created) {}
-    private record Attempt(String account, long started) {}
+    private record Attempt(String account, long started) {
+        @Override public String toString() { return "Attempt[redacted]"; }
+    }
 
     enum Provider { VA, NOMINATIM }
 
